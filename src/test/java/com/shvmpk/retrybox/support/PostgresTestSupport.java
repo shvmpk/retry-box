@@ -1,5 +1,11 @@
 package com.shvmpk.retrybox.support;
 
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.time.Duration;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -14,6 +20,8 @@ import org.testcontainers.utility.DockerImageName;
  */
 public abstract class PostgresTestSupport {
 
+    private static final int DATABASE_HOST_PORT = findFreePort();
+
     protected static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer(
                     DockerImageName.parse("postgres:19-alpine3.25"))
             .withDatabaseName("retrybox")
@@ -21,7 +29,19 @@ public abstract class PostgresTestSupport {
             .withPassword("retrybox");
 
     static {
+        // An explicit host binding survives a docker stop/start, unlike Docker's ephemeral mappings,
+        // so contexts that keep their original connection settings can recover after a database restart.
+        POSTGRES.setPortBindings(List.of(DATABASE_HOST_PORT + ":5432"));
         POSTGRES.start();
+    }
+
+    private static int findFreePort() {
+        try (ServerSocket socket = new ServerSocket(0)) {
+            socket.setReuseAddress(true);
+            return socket.getLocalPort();
+        } catch (IOException exception) {
+            throw new ExceptionInInitializerError(exception);
+        }
     }
 
     @Autowired
@@ -40,5 +60,39 @@ public abstract class PostgresTestSupport {
         jdbcClient
                 .sql("TRUNCATE TABLE outbox_events, job_events, job_attempts, jobs RESTART IDENTITY")
                 .update();
+    }
+
+    /**
+     * Stops the database container without removing it so the mapped port and data directory are
+     * preserved for a restart. Tests that use this helper must always restart the database in a
+     * {@code finally} block, because the container is shared by every context in the test JVM.
+     */
+    protected static void stopDatabase() {
+        POSTGRES.getDockerClient().stopContainerCmd(POSTGRES.getContainerId()).exec();
+    }
+
+    protected static void startDatabase() {
+        POSTGRES.getDockerClient().startContainerCmd(POSTGRES.getContainerId()).exec();
+        awaitJdbcPort();
+    }
+
+    private static void awaitJdbcPort() {
+        Duration timeout = Duration.ofSeconds(60);
+        long deadline = System.nanoTime() + timeout.toNanos();
+        int port = POSTGRES.getMappedPort(5432);
+        while (System.nanoTime() < deadline) {
+            try (Socket socket = new Socket()) {
+                socket.connect(new InetSocketAddress(POSTGRES.getHost(), port), 500);
+                return;
+            } catch (Exception exception) {
+                try {
+                    Thread.sleep(200);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("Interrupted while waiting for PostgreSQL", interrupted);
+                }
+            }
+        }
+        throw new IllegalStateException("PostgreSQL did not accept connections within " + timeout);
     }
 }

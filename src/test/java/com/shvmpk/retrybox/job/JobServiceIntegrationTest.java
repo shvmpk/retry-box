@@ -139,6 +139,49 @@ class JobServiceIntegrationTest extends PostgresTestSupport {
     }
 
     @Test
+    void acceptsOneHundredSimultaneousSubmissionsWithoutLoss() throws Exception {
+        int submissions = 100;
+        ExecutorService executor = Executors.newFixedThreadPool(submissions);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<JobSubmissionResult>> futures = new ArrayList<>();
+        try {
+            for (int index = 0; index < submissions; index++) {
+                int position = index;
+                futures.add(executor.submit(() -> {
+                    start.await();
+                    return jobService.submit(new JobSubmissionCommand(
+                            JobFixtures.TENANT,
+                            JobType.EMAIL_NOTIFICATION,
+                            "{\"recipient\":\"user%d@example.com\",\"subject\":\"Burst\"}".formatted(position),
+                            null,
+                            null,
+                            null,
+                            null,
+                            "burst-" + position));
+                }));
+            }
+            start.countDown();
+
+            Set<UUID> ids = ConcurrentHashMap.newKeySet();
+            for (Future<JobSubmissionResult> future : futures) {
+                JobSubmissionResult result = future.get(60, TimeUnit.SECONDS);
+                assertThat(result.replay()).isFalse();
+                assertThat(result.job().status()).isEqualTo(JobStatus.PENDING);
+                ids.add(result.job().id());
+            }
+            assertThat(ids).hasSize(submissions);
+        } finally {
+            executor.shutdownNow();
+        }
+
+        assertThat(repository
+                        .findPage(new JobFilter(JobFixtures.TENANT, null, null, 0, submissions))
+                        .totalElements())
+                .isEqualTo(submissions);
+        assertThat(repository.countByStatus(JobStatus.PENDING)).isEqualTo(submissions);
+    }
+
+    @Test
     void cancelsPendingJobImmediately() {
         Job job = jobService.submit(emailCommand("user@example.com", "Welcome")).job();
 
