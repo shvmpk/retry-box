@@ -1,13 +1,22 @@
 package com.shvmpk.retrybox;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.shvmpk.retrybox.job.JobRepository;
+import com.shvmpk.retrybox.job.JobStatus;
+import com.shvmpk.retrybox.support.PostgresTestSupport;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
-@SpringBootTest
-class RetryBoxApplicationTests {
+@SpringBootTest(properties = "retrybox.worker.enabled=false")
+class RetryBoxApplicationTests extends PostgresTestSupport {
 
-	@Test
-	void contextLoads() {
-	}
+    @Autowired
+    private JobRepository jobRepository;
 
+    @Test
+    void contextLoadsWithMigratedSchema() {
+        assertThat(jobRepository.countByStatus(JobStatus.PENDING)).isZero();
+    }
 }

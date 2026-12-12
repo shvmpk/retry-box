@@ -1,0 +1,30 @@
+package com.shvmpk.retrybox.support;
+
+import com.shvmpk.retrybox.config.RetryBoxProperties;
+import java.time.Duration;
+
+public final class TestProperties {
+
+    private TestProperties() {}
+
+    public static RetryBoxProperties defaults() {
+        return new RetryBoxProperties(
+                new RetryBoxProperties.Worker(
+                        false,
+                        4,
+                        4,
+                        Duration.ofMillis(100),
+                        Duration.ofSeconds(30),
+                        Duration.ofSeconds(10),
+                        Duration.ofMinutes(10),
+                        Duration.ofSeconds(30)),
+                new RetryBoxProperties.Retry(5, 20, Duration.ofSeconds(2), Duration.ofMinutes(5), 2.0, 0.2, 3),
+                new RetryBoxProperties.Admission(65536, 10000, 100),
+                new RetryBoxProperties.Recovery(Duration.ofSeconds(10), Duration.ofSeconds(2), 50));
+    }
+
+    public static RetryBoxProperties withRetry(RetryBoxProperties.Retry retry) {
+        RetryBoxProperties base = defaults();
+        return new RetryBoxProperties(base.worker(), retry, base.admission(), base.recovery());
+    }
+}

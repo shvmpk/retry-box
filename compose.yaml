@@ -1,0 +1,20 @@
+services:
+  postgres:
+    image: postgres:19-alpine3.25
+    container_name: retrybox-postgres
+    environment:
+      POSTGRES_DB: retrybox
+      POSTGRES_USER: retrybox
+      POSTGRES_PASSWORD: retrybox
+    ports:
+      - "5432:5432"
+    volumes:
+      - retrybox-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U retrybox -d retrybox"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  retrybox-postgres-data:
