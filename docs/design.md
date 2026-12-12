@@ -240,6 +240,16 @@ The job becomes `RETRY_WAIT` with `next_execution_at = now + delay`. The `RetryS
 due jobs to `PENDING` in a transaction that also inserts a `RETRY_PROMOTED` outbox row. A permanent
 failure or exhausted budget moves the job directly to `DEAD`.
 
+Retry policy is configurable per job type. `retrybox.retry` defines the global baseline and
+`retrybox.retry.policies.<job-type>` overrides any subset of `initial-delay`, `max-delay`,
+`multiplier`, `jitter`, and `default-max-attempts`. Unset fields inherit the global value, so a
+deployment can give `EMAIL_NOTIFICATION` a longer delivery window while leaving
+`REPORT_GENERATION` on a short, expensive-operation budget. The type-specific
+`default-max-attempts` is also applied when a submission omits `maxAttempts`; an explicit request
+still wins. Startup validation rejects a type policy whose initial delay exceeds its maximum, whose
+multiplier is below `1.0`, whose jitter is outside `[0, 1]`, or whose attempt budget exceeds
+`retrybox.retry.max-allowed-attempts`.
+
 The PostgreSQL-backed scheduler remains the only application-level retry scheduler. RabbitMQ delayed
 retry is a transport mechanism for notifications that could not be processed, not a replacement for
 job retry policy.

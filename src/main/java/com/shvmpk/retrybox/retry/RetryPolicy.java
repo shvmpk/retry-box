@@ -1,6 +1,7 @@
 package com.shvmpk.retrybox.retry;
 
 import com.shvmpk.retrybox.config.RetryBoxProperties;
+import com.shvmpk.retrybox.job.JobType;
 import java.time.Duration;
 import java.util.random.RandomGenerator;
 import org.springframework.stereotype.Component;
@@ -16,14 +17,19 @@ public class RetryPolicy {
         this.random = random;
     }
 
-    public Duration delayForAttempt(int attemptNumber) {
+    /**
+     * Calculates the backoff for the next attempt of a job type. Type-specific overrides are merged
+     * over the global retry settings before the exponential formula is applied.
+     */
+    public Duration delayForAttempt(JobType type, int attemptNumber) {
         if (attemptNumber < 1) {
             throw new IllegalArgumentException("Attempt number must be at least 1");
         }
 
-        double exponential = config.initialDelay().toMillis() * Math.pow(config.multiplier(), attemptNumber - 1);
-        double capped = Math.min(exponential, config.maxDelay().toMillis());
-        double jitterRange = config.jitter();
+        RetryBoxProperties.RetryPolicyOverride policy = config.policyFor(type);
+        double exponential = policy.initialDelay().toMillis() * Math.pow(policy.multiplier(), attemptNumber - 1);
+        double capped = Math.min(exponential, policy.maxDelay().toMillis());
+        double jitterRange = policy.jitter();
         double factor = 1.0 - jitterRange + (2.0 * jitterRange * random.nextDouble());
         long delayMillis = Math.max(0L, Math.round(capped * factor));
         return Duration.ofMillis(delayMillis);

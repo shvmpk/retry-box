@@ -224,7 +224,7 @@ public class JobExecutor {
                     "Job moved to DEAD after a non-retryable failure or exhausted attempts");
         }
 
-        Duration delay = retryPolicy.delayForAttempt(claimedJob.attemptNumber());
+        Duration delay = retryPolicy.delayForAttempt(job.type(), claimedJob.attemptNumber());
         Instant nextExecutionAt = completedAt.plus(delay);
         return new CompletedAttempt(
                 JobStatus.RETRY_WAIT,

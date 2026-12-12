@@ -1,7 +1,9 @@
 package com.shvmpk.retrybox.config;
 
+import com.shvmpk.retrybox.job.JobType;
 import jakarta.annotation.PostConstruct;
 import java.time.Duration;
+import java.util.Locale;
 import org.springframework.stereotype.Component;
 
 /**
@@ -46,6 +48,9 @@ public class RuntimeConfigurationValidator {
             throw new IllegalStateException(
                     "retrybox.retry.default-max-attempts must not exceed retrybox.retry.max-allowed-attempts");
         }
+        if (retry.policies() != null) {
+            retry.policies().forEach((type, override) -> validateRetryOverride(type, override, retry));
+        }
 
         RetryBoxProperties.Recovery recovery = properties.recovery();
         requirePositive(recovery.sweepInterval(), "retrybox.recovery.sweep-interval");
@@ -65,6 +70,36 @@ public class RuntimeConfigurationValidator {
         if (messaging.publisherLease().compareTo(messaging.publishConfirmTimeout()) <= 0) {
             throw new IllegalStateException(
                     "retrybox.messaging.publisher-lease must be longer than retrybox.messaging.publish-confirm-timeout");
+        }
+    }
+
+    private static void validateRetryOverride(
+            JobType type, RetryBoxProperties.RetryPolicyOverride override, RetryBoxProperties.Retry global) {
+        String prefix = "retrybox.retry.policies."
+                + type.name().toLowerCase(Locale.ROOT).replace('_', '-');
+        if (override == null) {
+            throw new IllegalStateException(prefix + " must not be null");
+        }
+        if (override.initialDelay() != null) {
+            requirePositive(override.initialDelay(), prefix + ".initial-delay");
+        }
+        if (override.maxDelay() != null) {
+            requirePositive(override.maxDelay(), prefix + ".max-delay");
+        }
+        if (override.multiplier() != null && override.multiplier() < 1.0) {
+            throw new IllegalStateException(prefix + ".multiplier must be at least 1.0");
+        }
+        if (override.jitter() != null && (override.jitter() < 0.0 || override.jitter() > 1.0)) {
+            throw new IllegalStateException(prefix + ".jitter must be between 0.0 and 1.0");
+        }
+        if (override.defaultMaxAttempts() != null
+                && (override.defaultMaxAttempts() < 1 || override.defaultMaxAttempts() > global.maxAllowedAttempts())) {
+            throw new IllegalStateException(
+                    prefix + ".default-max-attempts must be between 1 and " + global.maxAllowedAttempts());
+        }
+        RetryBoxProperties.RetryPolicyOverride effective = global.policyFor(type);
+        if (effective.initialDelay().compareTo(effective.maxDelay()) > 0) {
+            throw new IllegalStateException(prefix + ".initial-delay must not exceed " + prefix + ".max-delay");
         }
     }
 

@@ -66,8 +66,9 @@ public class JobService {
             throw new IllegalArgumentException("Priority must be between 0 and 1000");
         }
 
-        int maxAttempts =
-                command.maxAttempts() == null ? properties.retry().defaultMaxAttempts() : command.maxAttempts();
+        int maxAttempts = command.maxAttempts() == null
+                ? properties.retry().policyFor(command.type()).defaultMaxAttempts()
+                : command.maxAttempts();
         if (maxAttempts < 1 || maxAttempts > properties.retry().maxAllowedAttempts()) {
             throw new IllegalArgumentException(
                     "Max attempts must be between 1 and " + properties.retry().maxAllowedAttempts());

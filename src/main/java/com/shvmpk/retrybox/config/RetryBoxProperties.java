@@ -1,11 +1,13 @@
 package com.shvmpk.retrybox.config;
 
+import com.shvmpk.retrybox.job.JobType;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import java.time.Duration;
+import java.util.Map;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
 
@@ -35,7 +37,33 @@ public record RetryBoxProperties(
             @NotNull Duration maxDelay,
             @DecimalMin("1.0") double multiplier,
             @DecimalMin("0.0") @DecimalMax("1.0") double jitter,
-            @Min(0) int manualRetryBudget) {}
+            @Min(0) int manualRetryBudget,
+            Map<JobType, @Valid RetryPolicyOverride> policies) {
+
+        /**
+         * Resolves the effective policy for a job type. Global retry settings form the baseline;
+         * entries in {@code retrybox.retry.policies} override only the fields they set.
+         */
+        public RetryPolicyOverride policyFor(JobType type) {
+            RetryPolicyOverride override = policies == null ? null : policies.get(type);
+            if (override == null) {
+                return new RetryPolicyOverride(initialDelay, maxDelay, multiplier, jitter, defaultMaxAttempts);
+            }
+            return new RetryPolicyOverride(
+                    override.initialDelay() == null ? initialDelay : override.initialDelay(),
+                    override.maxDelay() == null ? maxDelay : override.maxDelay(),
+                    override.multiplier() == null ? multiplier : override.multiplier(),
+                    override.jitter() == null ? jitter : override.jitter(),
+                    override.defaultMaxAttempts() == null ? defaultMaxAttempts : override.defaultMaxAttempts());
+        }
+    }
+
+    /**
+     * Partial override of the global retry policy for one job type. Null fields inherit the global
+     * value, so an operator can change one dimension without restating the rest.
+     */
+    public record RetryPolicyOverride(
+            Duration initialDelay, Duration maxDelay, Double multiplier, Double jitter, Integer defaultMaxAttempts) {}
 
     public record Admission(
             @Min(1) int maxPayloadBytes,

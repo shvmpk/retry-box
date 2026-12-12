@@ -109,6 +109,14 @@ duration, the poll interval must be shorter than the lease, the publisher lease 
 publish-confirm timeout, and retry delays must be ordered. See
 `src/main/resources/application.yml` for the complete set.
 
+Retry policy is global by default and can be overridden per job type under
+`retrybox.retry.policies`. Each entry may set `initial-delay`, `max-delay`, `multiplier`, `jitter`,
+and `default-max-attempts`; omitted fields inherit the global values. `default-max-attempts` applies
+when a submission does not specify `maxAttempts`. The defaults in `application.yml` use a longer
+budget for `EMAIL_NOTIFICATION` (8 attempts, 5 s initial delay), a shorter one for
+`REPORT_GENERATION` (3 attempts, 30 s initial delay), and a middle one for `FILE_PROCESSING`
+(5 attempts, 10 s initial delay).
+
 With messaging disabled, workers fall back to the Stage 1 database polling loop and no outbox
 publisher or RabbitMQ listener is created. This mode is used by tests that do not start a broker.
 

@@ -76,6 +76,19 @@ retrybox:
     multiplier: 2.0
     jitter: 0.2
     manual-retry-budget: 3
+    policies:
+      email-notification:
+        default-max-attempts: 8
+        initial-delay: 5s
+        max-delay: 30m
+      report-generation:
+        default-max-attempts: 3
+        initial-delay: 30s
+        max-delay: 10m
+      file-processing:
+        default-max-attempts: 5
+        initial-delay: 10s
+        max-delay: 15m
   admission:
     max-payload-bytes: 65536
     max-pending-per-tenant: 10000

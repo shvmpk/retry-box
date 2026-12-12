@@ -202,6 +202,26 @@ class JobServiceIntegrationTest extends PostgresTestSupport {
     }
 
     @Test
+    void appliesPerTypeRetryDefaultsWhenBudgetIsOmitted() {
+        Job email =
+                jobService.submit(emailCommand("user@example.com", "Welcome")).job();
+        assertThat(email.maxAttempts()).isEqualTo(8);
+
+        Job report = jobService
+                .submit(new JobSubmissionCommand(
+                        JobFixtures.TENANT,
+                        JobType.REPORT_GENERATION,
+                        "{\"reportId\":\"report-1\",\"format\":\"PDF\"}",
+                        null,
+                        null,
+                        null,
+                        null,
+                        "report-1"))
+                .job();
+        assertThat(report.maxAttempts()).isEqualTo(3);
+    }
+
+    @Test
     void validatesAdmissionRules() {
         JobSubmissionCommand tooLarge = new JobSubmissionCommand(
                 JobFixtures.TENANT,
