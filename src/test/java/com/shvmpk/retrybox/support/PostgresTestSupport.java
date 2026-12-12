@@ -38,7 +38,7 @@ public abstract class PostgresTestSupport {
     @BeforeEach
     void resetJobStore() {
         jdbcClient
-                .sql("TRUNCATE TABLE job_events, job_attempts, jobs RESTART IDENTITY")
+                .sql("TRUNCATE TABLE outbox_events, job_events, job_attempts, jobs RESTART IDENTITY")
                 .update();
     }
 }

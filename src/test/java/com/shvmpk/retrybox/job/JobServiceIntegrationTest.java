@@ -22,7 +22,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import tools.jackson.databind.ObjectMapper;
 
-@SpringBootTest(properties = "retrybox.worker.enabled=false")
+@SpringBootTest(properties = {"retrybox.worker.enabled=false", "retrybox.messaging.enabled=false"})
 class JobServiceIntegrationTest extends PostgresTestSupport {
 
     @Autowired

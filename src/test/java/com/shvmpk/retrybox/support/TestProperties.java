@@ -20,11 +20,22 @@ public final class TestProperties {
                         Duration.ofSeconds(30)),
                 new RetryBoxProperties.Retry(5, 20, Duration.ofSeconds(2), Duration.ofMinutes(5), 2.0, 0.2, 3),
                 new RetryBoxProperties.Admission(65536, 10000, 100),
-                new RetryBoxProperties.Recovery(Duration.ofSeconds(10), Duration.ofSeconds(2), 50));
+                new RetryBoxProperties.Recovery(Duration.ofSeconds(10), Duration.ofSeconds(2), 50),
+                new RetryBoxProperties.Messaging(
+                        false,
+                        Duration.ofMillis(500),
+                        50,
+                        Duration.ofSeconds(30),
+                        Duration.ofSeconds(5),
+                        Duration.ofSeconds(1),
+                        Duration.ofMinutes(1),
+                        16,
+                        Duration.ofSeconds(5),
+                        120));
     }
 
     public static RetryBoxProperties withRetry(RetryBoxProperties.Retry retry) {
         RetryBoxProperties base = defaults();
-        return new RetryBoxProperties(base.worker(), retry, base.admission(), base.recovery());
+        return new RetryBoxProperties(base.worker(), retry, base.admission(), base.recovery(), base.messaging());
     }
 }

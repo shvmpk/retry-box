@@ -14,6 +14,8 @@ import com.shvmpk.retrybox.job.JobRepository;
 import com.shvmpk.retrybox.job.JobStatus;
 import com.shvmpk.retrybox.job.JobType;
 import com.shvmpk.retrybox.job.LeaseRenewal;
+import com.shvmpk.retrybox.outbox.OutboxEvents;
+import com.shvmpk.retrybox.outbox.OutboxRepository;
 import com.shvmpk.retrybox.platform.JsonCodec;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -48,10 +50,12 @@ public class JdbcJobRepository implements JobRepository {
 
     private final JdbcClient jdbc;
     private final JsonCodec jsonCodec;
+    private final OutboxRepository outboxRepository;
 
-    public JdbcJobRepository(JdbcClient jdbc, JsonCodec jsonCodec) {
+    public JdbcJobRepository(JdbcClient jdbc, JsonCodec jsonCodec, OutboxRepository outboxRepository) {
         this.jdbc = jdbc;
         this.jsonCodec = jsonCodec;
+        this.outboxRepository = outboxRepository;
     }
 
     @Override
@@ -96,7 +100,16 @@ public class JdbcJobRepository implements JobRepository {
         }
 
         insertEvent(event);
-        return inserted.get(0);
+        Job jobInserted = inserted.get(0);
+        outboxRepository.append(OutboxEvents.jobReady(
+                jobInserted.id(),
+                jobInserted.type().name(),
+                jobInserted.tenantId(),
+                jobInserted.nextExecutionAt(),
+                job.createdAt(),
+                "SUBMITTED",
+                jsonCodec));
+        return jobInserted;
     }
 
     @Override
@@ -195,11 +208,39 @@ public class JdbcJobRepository implements JobRepository {
                         RETURNING j.*
                         """).params(params).query(JOB_MAPPER).list();
 
-        if (claimed.isEmpty()) {
-            return Optional.empty();
-        }
+        return claimed.stream().findFirst().map(job -> recordClaim(job, workerId, now));
+    }
 
-        Job job = claimed.get(0);
+    @Override
+    @Transactional
+    public Optional<ClaimedJob> claimById(UUID jobId, Instant now, String workerId, Duration leaseDuration) {
+        List<Job> claimed = jdbc.sql("""
+                        UPDATE jobs
+                        SET status = 'RUNNING',
+                            locked_by = :workerId,
+                            lease_expires_at = :leaseUntil,
+                            started_at = COALESCE(started_at, :now),
+                            updated_at = :now,
+                            attempt_count = attempt_count + 1,
+                            claim_generation = claim_generation + 1,
+                            version = version + 1
+                        WHERE id = :jobId
+                          AND status = 'PENDING'
+                          AND next_execution_at <= :now
+                          AND attempt_count < max_attempts
+                        RETURNING *
+                        """)
+                .param("jobId", jobId)
+                .param("now", timestamp(now))
+                .param("leaseUntil", timestamp(now.plus(leaseDuration)))
+                .param("workerId", workerId)
+                .query(JOB_MAPPER)
+                .list();
+
+        return claimed.stream().findFirst().map(job -> recordClaim(job, workerId, now));
+    }
+
+    private ClaimedJob recordClaim(Job job, String workerId, Instant now) {
         UUID attemptId = UUID.randomUUID();
         jdbc.sql("""
                         INSERT INTO job_attempts (
@@ -231,7 +272,7 @@ public class JdbcJobRepository implements JobRepository {
                         "claimGeneration",
                         job.claimGeneration()))));
 
-        return Optional.of(new ClaimedJob(job, attemptId, job.attemptCount()));
+        return new ClaimedJob(job, attemptId, job.attemptCount());
     }
 
     @Override
@@ -410,7 +451,17 @@ public class JdbcJobRepository implements JobRepository {
                 now,
                 jsonCodec.metadata(Map.of("workerId", workerId, "claimGeneration", claimGeneration))));
 
-        return Optional.of(released.get(0));
+        Job releasedJob = released.get(0);
+        outboxRepository.append(OutboxEvents.jobReady(
+                releasedJob.id(),
+                releasedJob.type().name(),
+                releasedJob.tenantId(),
+                now,
+                now,
+                "CLAIM_RELEASED",
+                jsonCodec));
+
+        return Optional.of(releasedJob);
     }
 
     @Override
@@ -502,7 +553,18 @@ public class JdbcJobRepository implements JobRepository {
                             "nextStatus",
                             nextStatus.name()))));
 
-            recovered.add(updated.get(0));
+            Job recoveredJob = updated.get(0);
+            if (nextStatus == JobStatus.PENDING) {
+                outboxRepository.append(OutboxEvents.jobReady(
+                        recoveredJob.id(),
+                        recoveredJob.type().name(),
+                        recoveredJob.tenantId(),
+                        now,
+                        now,
+                        "LEASE_RECOVERED",
+                        jsonCodec));
+            }
+            recovered.add(recoveredJob);
         }
         return recovered;
     }
@@ -551,7 +613,17 @@ public class JdbcJobRepository implements JobRepository {
                     JobStatus.PENDING,
                     now,
                     jsonCodec.metadata(Map.of("attemptCount", job.attemptCount()))));
-            promoted.add(updated.get(0));
+
+            Job promotedJob = updated.get(0);
+            outboxRepository.append(OutboxEvents.jobReady(
+                    promotedJob.id(),
+                    promotedJob.type().name(),
+                    promotedJob.tenantId(),
+                    now,
+                    now,
+                    "RETRY_PROMOTED",
+                    jsonCodec));
+            promoted.add(promotedJob);
         }
         return promoted;
     }
@@ -674,7 +746,11 @@ public class JdbcJobRepository implements JobRepository {
                 JobStatus.PENDING,
                 now,
                 jsonCodec.metadata(Map.of("additionalAttempts", extension))));
-        return Optional.of(retried.get(0));
+
+        Job retriedJob = retried.get(0);
+        outboxRepository.append(OutboxEvents.jobReady(
+                retriedJob.id(), retriedJob.type().name(), retriedJob.tenantId(), now, now, "MANUAL_RETRY", jsonCodec));
+        return Optional.of(retriedJob);
     }
 
     @Override

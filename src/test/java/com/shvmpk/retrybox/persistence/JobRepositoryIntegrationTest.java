@@ -37,7 +37,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
-@SpringBootTest(properties = "retrybox.worker.enabled=false")
+@SpringBootTest(properties = {"retrybox.worker.enabled=false", "retrybox.messaging.enabled=false"})
 class JobRepositoryIntegrationTest extends PostgresTestSupport {
 
     private static final Instant NOW = Instant.parse("2026-05-01T10:00:00Z");
@@ -79,6 +79,60 @@ class JobRepositoryIntegrationTest extends PostgresTestSupport {
         assertThat(repository.findEvents(high.id()))
                 .extracting(JobEvent::eventType)
                 .containsExactly(JobEventType.SUBMITTED.name(), JobEventType.CLAIMED.name());
+    }
+
+    @Test
+    void claimsOnlyTheRequestedDueJobById() {
+        Job target = insertPending("target", 100, NOW, 5);
+        Job other = insertPending("other", 1, NOW, 5);
+        Job future = insertPending("future", 1, NOW.plusSeconds(60), 5);
+
+        Optional<ClaimedJob> claim = repository.claimById(target.id(), NOW, "worker-a", LEASE);
+
+        assertThat(claim).isPresent();
+        assertThat(claim.get().job().id()).isEqualTo(target.id());
+        assertThat(claim.get().job().status()).isEqualTo(JobStatus.RUNNING);
+        assertThat(claim.get().job().attemptCount()).isEqualTo(1);
+        assertThat(claim.get().job().claimGeneration()).isEqualTo(1);
+        assertThat(repository.findById(other.id()).orElseThrow().status()).isEqualTo(JobStatus.PENDING);
+        assertThat(repository.findById(future.id()).orElseThrow().status()).isEqualTo(JobStatus.PENDING);
+        assertThat(repository.claimById(future.id(), NOW, "worker-a", LEASE)).isEmpty();
+        assertThat(repository.claimById(target.id(), NOW, "worker-b", LEASE)).isEmpty();
+        assertThat(repository.findAttempts(target.id())).hasSize(1);
+        assertThat(repository.findEvents(target.id()))
+                .extracting(JobEvent::eventType)
+                .containsExactly(JobEventType.SUBMITTED.name(), JobEventType.CLAIMED.name());
+    }
+
+    @Test
+    void concurrentClaimsByIdAllowExactlyOneOwner() throws Exception {
+        Job job = insertPending("targeted-race", 100, NOW, 5);
+        int workers = 8;
+        ExecutorService executor = Executors.newFixedThreadPool(workers);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<Optional<ClaimedJob>>> futures = new ArrayList<>();
+        try {
+            for (int index = 0; index < workers; index++) {
+                String workerId = "worker-" + index;
+                futures.add(executor.submit(() -> {
+                    start.await();
+                    return repository.claimById(job.id(), NOW, workerId, LEASE);
+                }));
+            }
+            start.countDown();
+
+            List<ClaimedJob> claims = new ArrayList<>();
+            for (Future<Optional<ClaimedJob>> future : futures) {
+                future.get(30, TimeUnit.SECONDS).ifPresent(claims::add);
+            }
+            assertThat(claims).hasSize(1);
+            assertThat(claims.get(0).job().id()).isEqualTo(job.id());
+        } finally {
+            executor.shutdownNow();
+        }
+
+        assertThat(repository.countByStatus(JobStatus.RUNNING)).isEqualTo(1);
+        assertThat(repository.findAttempts(job.id())).hasSize(1);
     }
 
     @Test

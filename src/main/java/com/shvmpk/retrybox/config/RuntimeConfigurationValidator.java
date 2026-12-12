@@ -50,6 +50,22 @@ public class RuntimeConfigurationValidator {
         RetryBoxProperties.Recovery recovery = properties.recovery();
         requirePositive(recovery.sweepInterval(), "retrybox.recovery.sweep-interval");
         requirePositive(recovery.retrySweepInterval(), "retrybox.recovery.retry-sweep-interval");
+
+        RetryBoxProperties.Messaging messaging = properties.messaging();
+        requirePositive(messaging.outboxPollInterval(), "retrybox.messaging.outbox-poll-interval");
+        requirePositive(messaging.publisherLease(), "retrybox.messaging.publisher-lease");
+        requirePositive(messaging.publishConfirmTimeout(), "retrybox.messaging.publish-confirm-timeout");
+        requirePositive(messaging.publishInitialBackoff(), "retrybox.messaging.publish-initial-backoff");
+        requirePositive(messaging.publishMaxBackoff(), "retrybox.messaging.publish-max-backoff");
+        requirePositive(messaging.consumerRetryDelay(), "retrybox.messaging.consumer-retry-delay");
+        if (messaging.publishInitialBackoff().compareTo(messaging.publishMaxBackoff()) > 0) {
+            throw new IllegalStateException(
+                    "retrybox.messaging.publish-initial-backoff must not exceed retrybox.messaging.publish-max-backoff");
+        }
+        if (messaging.publisherLease().compareTo(messaging.publishConfirmTimeout()) <= 0) {
+            throw new IllegalStateException(
+                    "retrybox.messaging.publisher-lease must be longer than retrybox.messaging.publish-confirm-timeout");
+        }
     }
 
     private static void requirePositive(Duration value, String property) {

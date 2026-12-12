@@ -20,6 +20,8 @@ public interface JobRepository {
 
     Optional<ClaimedJob> claimNext(Instant now, String workerId, Duration leaseDuration);
 
+    Optional<ClaimedJob> claimById(UUID jobId, Instant now, String workerId, Duration leaseDuration);
+
     boolean complete(JobCompletion completion);
 
     LeaseRenewal renewLease(UUID jobId, long claimGeneration, String workerId, Instant leaseExpiresAt, Instant now);

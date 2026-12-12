@@ -32,6 +32,7 @@ import tools.jackson.databind.ObjectMapper;
 @SpringBootTest(
         properties = {
             "retrybox.worker.enabled=true",
+            "retrybox.messaging.enabled=false",
             "retrybox.worker.concurrency=4",
             "retrybox.worker.queue-capacity=4",
             "retrybox.worker.poll-interval=100ms",

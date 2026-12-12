@@ -28,6 +28,7 @@ public class WorkerRuntime implements SmartLifecycle {
     private final JobDispatcher dispatcher;
     private final WorkerPool workerPool;
     private final WorkerState workerState;
+    private final RetryBoxProperties properties;
     private final RetryBoxProperties.Worker config;
     private final ScheduledThreadPoolExecutor scheduler;
     private final RecoveryScheduler recoveryScheduler;
@@ -47,6 +48,7 @@ public class WorkerRuntime implements SmartLifecycle {
         this.dispatcher = dispatcher;
         this.workerPool = workerPool;
         this.workerState = workerState;
+        this.properties = properties;
         this.config = properties.worker();
         this.scheduler = scheduler;
         this.recoveryScheduler = recoveryScheduler;
@@ -66,16 +68,24 @@ public class WorkerRuntime implements SmartLifecycle {
         workerState.start();
         recoveryScheduler.start();
         retryScheduler.start();
-        pollFuture = scheduler.scheduleWithFixedDelay(
-                this::pollSafely, 0, config.pollInterval().toMillis(), TimeUnit.MILLISECONDS);
-
-        log.info(
-                "Worker runtime started concurrency={} queueCapacity={} pollInterval={} leaseDuration={} heartbeatInterval={}",
-                config.concurrency(),
-                config.queueCapacity(),
-                config.pollInterval(),
-                config.leaseDuration(),
-                config.heartbeatInterval());
+        if (!properties.messaging().enabled()) {
+            pollFuture = scheduler.scheduleWithFixedDelay(
+                    this::pollSafely, 0, config.pollInterval().toMillis(), TimeUnit.MILLISECONDS);
+            log.info(
+                    "Worker runtime started in database-polling mode concurrency={} queueCapacity={} pollInterval={} leaseDuration={} heartbeatInterval={}",
+                    config.concurrency(),
+                    config.queueCapacity(),
+                    config.pollInterval(),
+                    config.leaseDuration(),
+                    config.heartbeatInterval());
+        } else {
+            log.info(
+                    "Worker runtime started in messaging mode concurrency={} queueCapacity={} leaseDuration={} heartbeatInterval={}",
+                    config.concurrency(),
+                    config.queueCapacity(),
+                    config.leaseDuration(),
+                    config.heartbeatInterval());
+        }
     }
 
     @Override

@@ -15,7 +15,8 @@ public record RetryBoxProperties(
         @Valid @NotNull Worker worker,
         @Valid @NotNull Retry retry,
         @Valid @NotNull Admission admission,
-        @Valid @NotNull Recovery recovery) {
+        @Valid @NotNull Recovery recovery,
+        @Valid @NotNull Messaging messaging) {
 
     public record Worker(
             boolean enabled,
@@ -45,4 +46,16 @@ public record RetryBoxProperties(
             @NotNull Duration sweepInterval,
             @NotNull Duration retrySweepInterval,
             @Min(1) int batchSize) {}
+
+    public record Messaging(
+            boolean enabled,
+            @NotNull Duration outboxPollInterval,
+            @Min(1) int publisherBatchSize,
+            @NotNull Duration publisherLease,
+            @NotNull Duration publishConfirmTimeout,
+            @NotNull Duration publishInitialBackoff,
+            @NotNull Duration publishMaxBackoff,
+            @Min(1) int consumerPrefetch,
+            @NotNull Duration consumerRetryDelay,
+            @Min(1) int consumerMaxRetries) {}
 }

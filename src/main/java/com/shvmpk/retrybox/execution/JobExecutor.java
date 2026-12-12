@@ -69,7 +69,7 @@ public class JobExecutor {
         this.clock = clock;
     }
 
-    public void execute(ClaimedJob claimedJob) {
+    public boolean execute(ClaimedJob claimedJob) {
         Job job = claimedJob.job();
         String workerId = job.lockedBy();
 
@@ -91,8 +91,7 @@ public class JobExecutor {
                         .addKeyValue("jobId", job.id())
                         .addKeyValue("workerId", workerId)
                         .log("Unable to start lease heartbeat; releasing claim", exception);
-                releaseAfterFailedStart(claimedJob);
-                return;
+                return releaseAfterFailedStart(claimedJob);
             }
 
             long startedNanos = System.nanoTime();
@@ -143,12 +142,11 @@ public class JobExecutor {
             Thread.interrupted();
 
             if (shutdownInterrupted) {
-                abandonOnShutdown(claimedJob, duration);
-                return;
+                return abandonOnShutdown(claimedJob, duration);
             }
 
             CompletedAttempt outcome = resolveOutcome(claimedJob, succeeded, failure, lease, completedAt, duration);
-            persistOutcome(claimedJob, outcome, completedAt);
+            boolean recorded = persistOutcome(claimedJob, outcome, completedAt);
 
             log.atLevel(outcome.status() == JobStatus.DEAD ? Level.WARN : Level.INFO)
                     .addKeyValue("jobId", job.id())
@@ -159,6 +157,7 @@ public class JobExecutor {
                     .addKeyValue("durationMs", duration.toMillis())
                     .addKeyValue("nextExecutionAt", outcome.nextExecutionAt())
                     .log(outcome.logMessage());
+            return recorded;
         } finally {
             Thread.interrupted();
             MDC.clear();
@@ -239,7 +238,7 @@ public class JobExecutor {
                 "Transient failure; job scheduled for retry");
     }
 
-    private void persistOutcome(ClaimedJob claimedJob, CompletedAttempt outcome, Instant now) {
+    private boolean persistOutcome(ClaimedJob claimedJob, CompletedAttempt outcome, Instant now) {
         JobCompletion completion = new JobCompletion(
                 claimedJob.job().id(),
                 claimedJob.job().claimGeneration(),
@@ -263,10 +262,11 @@ public class JobExecutor {
                         .addKeyValue("claimGeneration", claimedJob.job().claimGeneration())
                         .addKeyValue("workerId", claimedJob.job().lockedBy())
                         .log("Result rejected because the claim is no longer owned by this worker");
-                return;
+                return true;
             }
             metrics.attemptFinished(
                     claimedJob.job().type(), outcome.status(), outcome.attemptOutcome(), outcome.duration());
+            return true;
         } catch (DataAccessException exception) {
             // The job remains RUNNING and the lease stops being renewed. Recovery will requeue it
             // after expiry; the handler must tolerate a duplicate attempt.
@@ -274,10 +274,11 @@ public class JobExecutor {
                     .addKeyValue("jobId", claimedJob.job().id())
                     .addKeyValue("workerId", claimedJob.job().lockedBy())
                     .log("Unable to persist job outcome; lease recovery will reconcile the job", exception);
+            return false;
         }
     }
 
-    private void abandonOnShutdown(ClaimedJob claimedJob, Duration duration) {
+    private boolean abandonOnShutdown(ClaimedJob claimedJob, Duration duration) {
         Job job = claimedJob.job();
         try {
             var released = repository.releaseClaim(job.id(), job.claimGeneration(), job.lockedBy(), clock.instant());
@@ -288,28 +289,33 @@ public class JobExecutor {
                         .addKeyValue("workerId", job.lockedBy())
                         .addKeyValue("durationMs", duration.toMillis())
                         .log("Job released during graceful shutdown; it will be claimed again after restart");
-            } else {
-                log.atWarn()
-                        .addKeyValue("jobId", job.id())
-                        .addKeyValue("workerId", job.lockedBy())
-                        .log("Unable to release job during shutdown; lease recovery will reclaim it");
+                return true;
             }
+            log.atWarn()
+                    .addKeyValue("jobId", job.id())
+                    .addKeyValue("workerId", job.lockedBy())
+                    .log("Unable to release job during shutdown; lease recovery will reclaim it");
+            return false;
         } catch (RuntimeException exception) {
             log.atWarn()
                     .addKeyValue("jobId", job.id())
                     .addKeyValue("workerId", job.lockedBy())
                     .log("Unable to release job during shutdown; lease recovery will reclaim it", exception);
+            return false;
         }
     }
 
-    private void releaseAfterFailedStart(ClaimedJob claimedJob) {
+    private boolean releaseAfterFailedStart(ClaimedJob claimedJob) {
         Job job = claimedJob.job();
         try {
-            repository.releaseClaim(job.id(), job.claimGeneration(), job.lockedBy(), clock.instant());
+            return repository
+                    .releaseClaim(job.id(), job.claimGeneration(), job.lockedBy(), clock.instant())
+                    .isPresent();
         } catch (RuntimeException exception) {
             log.atWarn()
                     .addKeyValue("jobId", job.id())
                     .log("Unable to release claim after heartbeat failure", exception);
+            return false;
         }
     }
 
