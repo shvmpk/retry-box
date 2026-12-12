@@ -1,0 +1,228 @@
+# Design decisions
+
+This document records the decisions that shape RetryBox and the alternatives that were rejected.
+Each decision is written as an architecture decision record (ADR) so later changes can be judged
+against the original reasoning.
+
+## ADR-001: PostgreSQL is the queue and the system of record
+
+**Status:** accepted for Stage 1.
+
+**Context.** Stage 1 must deliver atomic claiming, leases, retries, recovery, and tenant-scoped
+inspection without operating a second stateful system. The target production database is
+PostgreSQL. SQLite cannot reproduce the row-locking and concurrency behavior that the reliability
+guarantees depend on.
+
+**Decision.** Jobs live in PostgreSQL. Claiming uses a single `UPDATE ... FROM (SELECT ... FOR UPDATE
+SKIP LOCKED)` statement so concurrent workers never receive the same job. Job state, attempt history,
+and lifecycle events are committed transactionally with the state transition.
+
+**Consequences.**
+
+- One datastore to back up, migrate, monitor, and secure.
+- At-least-once handoff requires no cross-system transaction.
+- Polling introduces latency; the default poll interval is 500 ms and is configurable.
+- Stage 2 can introduce RabbitMQ as a wake-up signal without changing the source of truth.
+
+**Rejected alternatives.**
+
+- SQLite: no suitable row-level locking semantics and no production parity.
+- In-memory queue: loses accepted work on restart.
+- RabbitMQ as the primary store in Stage 1: adds a second consistency boundary before the core
+  engine is proven.
+
+## ADR-002: Modular monolith with explicit layer boundaries
+
+**Status:** accepted.
+
+**Decision.** The application remains a single deployable artifact organized into `api`, `job`,
+`execution`, `retry`, `recovery`, `persistence`, `observability`, `platform`, and `config`
+packages. ArchUnit rules enforce the important dependency directions: the job core does not depend
+on adapters, the API does not reach into persistence or execution internals, and module slices must
+be cycle-free.
+
+**Consequences.**
+
+- The domain and state machine can be tested without Spring or a database.
+- Stage 2 can split API and worker roles at runtime with `retrybox.worker.enabled` before splitting
+  them into separate services.
+- Package boundaries are enforced continuously rather than by convention.
+
+**Rejected alternatives.**
+
+- Microservices in Stage 1: distributed transactions and operational overhead before there is a
+  scaling requirement.
+- A single flat package: makes the reliability-critical boundaries invisible.
+
+## ADR-003: Spring JDBC with explicit SQL instead of JPA
+
+**Status:** accepted.
+
+**Decision.** Persistence uses `JdbcClient` and hand-written SQL. The claim, lease renewal,
+completion, recovery, and manual-retry paths are all expressed as conditional updates with explicit
+predicates. Row mapping is explicit.
+
+**Consequences.**
+
+- Locking clauses, `SKIP LOCKED`, `RETURNING`, and fencing predicates are visible in one place.
+- No hidden flush timing, dirty checking, or lost-update behavior.
+- Schema changes require deliberate SQL and migration work.
+
+**Rejected alternatives.**
+
+- JPA/Hibernate: the critical operations are set-based and predicate-guarded, not entity-lifecycle
+  operations. Lazy loading and flush ordering add failure modes without benefit here.
+- A queue library: hides the fencing and recovery semantics that this project exists to demonstrate.
+
+## ADR-004: Lease-based ownership with fencing by claim generation
+
+**Status:** accepted.
+
+**Decision.** A claim increments `claim_generation` and sets `locked_by` plus `lease_expires_at`.
+Every mutation of a running job must match the job id, `RUNNING` status, claim generation, and
+worker id. Leases are renewed by a heartbeat. A worker that loses its lease is interrupted, and any
+late completion is rejected by the predicate and recorded as a stale result. Recovery resets expired
+`RUNNING` jobs using another generation increment.
+
+**Consequences.**
+
+- A paused process, network partition, or long database outage cannot commit a result after another
+  worker has taken over.
+- Progress cannot be recovered from the middle of a handler; the job is retried from the start.
+- Wall-clock execution is capped by `retrybox.worker.max-execution-time`.
+
+**Rejected alternatives.**
+
+- Worker id alone as the fence: a restarted worker could reuse its id and commit stale work.
+- Timestamp-only fencing: clock skew and equal timestamps make the predicate ambiguous.
+- No fencing: recovery would create duplicate terminal writes and corrupt attempt history.
+
+## ADR-005: Three active states plus terminal outcomes
+
+**Status:** accepted.
+
+**Decision.** The persistent job states are `PENDING`, `RUNNING`, `RETRY_WAIT`, `COMPLETED`, `DEAD`,
+and `CANCELLED`. A failed attempt is an attempt outcome, not a job state. `DEAD` is terminal until an
+operator explicitly retries it; the manual retry extends `max_attempts` and preserves prior attempts
+and events. The allowed transitions are centralized in `JobStateMachine`.
+
+**Consequences.**
+
+- The state column answers "what is the scheduler allowed to do next" without extra interpretation.
+- Attempt history remains a complete audit trail across manual retries.
+- `completed_at` is set for every terminal state, including `DEAD` and `CANCELLED`.
+
+## ADR-006: Cooperative cancellation
+
+**Status:** accepted.
+
+**Decision.** Cancelling a `PENDING` or `RETRY_WAIT` job is an immediate conditional transition to
+`CANCELLED`. Cancelling a `RUNNING` job records `cancel_requested_at` and returns `202`; the next
+heartbeat observes the flag and interrupts the handler. The execution thread still records the
+outcome through the fenced completion path. Expired leases with a cancellation request are recovered
+as `CANCELLED`, not retried.
+
+**Consequences.**
+
+- Cancellation never races with an in-flight completion in a way that produces a terminal state
+  without an attempt record.
+- A handler that ignores interrupts can run until the execution deadline; the state converges when
+  the lease is recovered.
+- Repeated cancel requests are idempotent while the job remains `RUNNING` with the flag set.
+
+## ADR-007: Retry classification is conservative by default
+
+**Status:** accepted.
+
+**Decision.** `PermanentJobException` and invalid handler payloads are permanent failures.
+`RetryableJobException` is explicitly transient. Any other exception is treated as transient, so
+unknown infrastructure failures consume the retry budget instead of silently killing jobs. A missing
+handler is a permanent failure. Exhausted attempts or permanent failures move the job to `DEAD`.
+
+Backoff is exponential with a multiplier, a maximum delay, and symmetric jitter. The delay for
+attempt `n` is `min(initialDelay * multiplier^(n-1), maxDelay)`, multiplied by a random factor in
+`[1-jitter, 1+jitter]`.
+
+**Consequences.**
+
+- A programming bug that throws `IllegalArgumentException` is not retried pointlessly.
+- A transient provider outage that throws an unclassified exception still gets retries.
+- Handlers can override classification explicitly when needed.
+
+## ADR-008: Idempotent submission uses canonical JSON and a request hash
+
+**Status:** accepted.
+
+**Decision.** `(tenant_id, idempotency_key)` is unique when the key is present. The idempotency hash
+covers tenant, job type, canonical payload, schema version, priority, max attempts, and requested
+schedule. JSON object keys are sorted recursively; array order is preserved. A repeated key with the
+same hash returns the original job (`200`, `Idempotency-Replayed: true`); a repeated key with a
+different hash returns `409`. A concurrent unique-key violation is resolved by re-reading the winner
+and replaying or conflicting.
+
+**Consequences.**
+
+- Client retries are safe even when the first response was lost.
+- Formatting differences that do not change JSON semantics do not create false conflicts.
+- The payload is stored as canonical JSON in a `JSONB` column; PostgreSQL may reformat the text
+  representation, so consumers must compare JSON semantically, not byte-for-byte.
+- Payload schema versioning is part of the contract; only version 1 is accepted by this deployment.
+
+## ADR-009: Worker threads are daemon threads
+
+**Status:** accepted.
+
+**Decision.** Scheduler and worker threads are daemon threads. Graceful shutdown stops claiming,
+stops maintenance tasks, then drains handlers for `shutdown-grace`. Work that cannot finish is left
+for lease recovery.
+
+**Consequences.**
+
+- An unresponsive handler cannot prevent JVM shutdown indefinitely.
+- Shutdown can cause a retried attempt rather than a lost job; this is consistent with
+  at-least-once delivery.
+
+## ADR-010: Tenant identity is an API boundary, not authentication
+
+**Status:** accepted for Stage 1.
+
+**Decision.** Every job request requires `X-Tenant-Id`. All reads, writes, and uniqueness checks are
+scoped by tenant. The tenant value is validated against a restricted character set and length.
+
+**Consequences.**
+
+- Cross-tenant access through the API is prevented by query predicates, not by client-side filtering.
+- In a production deployment, an authenticating gateway must derive the tenant from a verified
+  principal and overwrite the header; a client-supplied header alone is not an authorization
+  mechanism.
+- Per-tenant admission controls currently limit outstanding pending work and payload size.
+
+## ADR-011: Observability is part of the execution path
+
+**Status:** accepted.
+
+**Decision.** Submission, completion, retries, dead-letter transitions, lease loss, stale results,
+execution deadlines, and admission rejections are counted with Micrometer. Job state transitions
+append to `job_events`; attempts append to `job_attempts`. Logs use structured key-value fields for
+job id, worker id, attempt number, status, and duration. The `prod` profile emits ECS JSON.
+
+**Consequences.**
+
+- Incidents can be reconstructed from the event trail, not only from logs.
+- Metrics are low-cardinality: job type and terminal status, never job id.
+- The event and attempt tables grow with execution volume; retention is an operational concern for a
+  later stage.
+
+## ADR-012: Stage 2 evolves the same engine
+
+**Status:** planned.
+
+**Decision.** Stage 2 may add RabbitMQ, a transactional outbox, and multiple worker deployments. The
+database remains the source of truth; messaging provides wake-up delivery and fan-out. API and worker
+roles can already be separated with `retrybox.worker.enabled=false` for API-only instances.
+
+**Consequences.**
+
+- The Stage 1 correctness model (atomic claim, fencing, recovery) remains valid with multiple
+  workers.
+- No database migration milestone is needed to introduce messaging; the outbox is additive.
