@@ -215,14 +215,129 @@ job id, worker id, attempt number, status, and duration. The `prod` profile emit
 
 ## ADR-012: Stage 2 evolves the same engine
 
-**Status:** planned.
+**Status:** accepted, implemented.
 
-**Decision.** Stage 2 may add RabbitMQ, a transactional outbox, and multiple worker deployments. The
-database remains the source of truth; messaging provides wake-up delivery and fan-out. API and worker
-roles can already be separated with `retrybox.worker.enabled=false` for API-only instances.
+**Decision.** Stage 2 adds RabbitMQ, a transactional outbox, and multiple independent worker
+deployments to the existing engine. The database remains the source of truth; messaging provides
+wake-up delivery. API-only instances run with `retrybox.worker.enabled=false`; worker instances
+consume notifications and run recovery and retry promotion. The broker never owns job state.
 
 **Consequences.**
 
 - The Stage 1 correctness model (atomic claim, fencing, recovery) remains valid with multiple
   workers.
-- No database migration milestone is needed to introduce messaging; the outbox is additive.
+- No separate database migration milestone is needed; the outbox schema is an additive Flyway
+  migration.
+- The broker is operationally necessary for low-latency dispatch, but losing it delays work rather
+  than dropping it. Unpublished rows remain in the outbox and workers can still drain the database.
+
+## ADR-013: Transactional outbox for reliable publication
+
+**Status:** accepted.
+
+**Context.** Updating a job to `PENDING` and publishing a RabbitMQ notification are two systems. A
+dual write would either lose notifications (database commit, broker publish fails) or publish
+notifications for rolled-back transitions. The engine also allows multiple API and worker instances,
+so publication must be coordinated without a single scheduler.
+
+**Decision.** Every transition that makes a job claimable inserts an `outbox_events` row in the same
+database transaction as the job update: submission, retry promotion, manual retry, claim release,
+and lease recovery back to `PENDING`. `OutboxPublisher` claims due rows with `FOR UPDATE SKIP
+LOCKED` and a publisher lease, publishes outside the transaction, waits for broker settlement, and
+only then marks the row published. Failures back off exponentially and defer the rest of the claimed
+batch. Every role runs the publisher.
+
+**Consequences.**
+
+- A committed job always has a durable notification intent, and a rolled-back job never emits one.
+- A crash after broker acceptance but before `markPublished` republishes the row; duplicate
+  notifications are expected and harmless because consumption claims the job idempotently.
+- The outbox table grows with accepted work; retention is a later operational concern.
+- Publication is at-least-once, never exactly-once.
+
+**Rejected alternatives.**
+
+- Publish inside the job transaction: the broker is not transactional with PostgreSQL, so a rollback
+  could still emit a notification and a crash could lose one.
+- Poll PostgreSQL for due jobs only: correct but adds up to a poll interval of latency and keeps every
+  worker scanning the table.
+- Change data capture: operationally heavier than the required Stage 2 scope.
+
+## ADR-014: RabbitMQ topology and AMQP 1.0 client
+
+**Status:** accepted.
+
+**Decision.** The transport is RabbitMQ 4.4 with Boot 4's AMQP 1.0 starter
+(`spring-boot-starter-amqp-rabbitmq`). Messaging uses a durable direct exchange and a durable quorum
+ready queue. Messages are persistent and published with settlement confirmation. Consumers use manual
+settlement, bounded initial credits, one consumer slot per worker thread, and a quorum delivery limit
+as a broker-side backstop. Rejected messages route through a durable dead-letter exchange to a
+separate durable quorum dead-letter queue.
+
+**Consequences.**
+
+- Quorum queues provide durable, replicated delivery and broker-side delayed retry.
+- The dead-letter queue is isolated from application-level `DEAD` jobs, which remain in PostgreSQL.
+- Publisher confirms make broker acceptance the boundary before the outbox row is cleared.
+- The topology is intentionally small: one exchange and one ready queue in Stage 2.
+
+**Rejected alternatives.**
+
+- Classic queues: no quorum delivery limit or quorum delayed retry semantics.
+- A separate retry queue with a TTL and dead-letter loop: adds topology and a second place to inspect
+  retry state; broker delayed retry is sufficient for transport failures.
+- Auto-acknowledgment: would drop notifications on a consumer crash.
+- The Stage 1 `spring.rabbitmq.*` client path: Boot 4.2's AMQP starter uses AMQP 1.0 and the
+  `spring.amqp.rabbitmq.*` properties.
+
+## ADR-015: Idempotent consumption and split retry domains
+
+**Status:** accepted.
+
+**Decision.** A consumer parses the notification, checks the worker lifecycle state, and calls
+`claimById` for exactly the referenced job. Claiming still uses the atomic, fenced database update,
+so a duplicate notification cannot start a second attempt. Unclaimable notifications for completed
+jobs are acknowledged; notifications for jobs that are not due yet are re-emitted through the outbox
+at the job's execution time; unknown or malformed notifications are discarded to the dead-letter
+queue.
+
+Transport failures use `Consumer.Context.delayedRetry` with a bounded delivery budget and then
+discard to the dead-letter queue. Business failures are persisted as attempt outcomes and the next
+job state in PostgreSQL, then acknowledged. The database-backed retry scheduler remains the only
+application-level retry scheduler.
+
+**Consequences.**
+
+- Duplicate delivery is normal and does not duplicate execution.
+- A database outage does not create an unbounded redelivery loop.
+- Broker retries and job retries are separate concerns: the broker retries delivery, the database
+  retries execution.
+- Handlers still need idempotent side effects because a worker can crash after committing a result
+  but before acknowledging the notification.
+
+**Rejected alternatives.**
+
+- Exactly-once consumption: impossible across PostgreSQL and RabbitMQ without distributed
+  transactions or a deduplication store.
+- Requeue immediately on every failure: hot loops during an outage.
+- Retry business failures through the broker: splits the retry policy across two systems and hides
+  attempts from `job_attempts`.
+
+## ADR-016: Runtime role split without service extraction
+
+**Status:** accepted.
+
+**Decision.** API and worker responsibilities are separated by configuration in the same artifact.
+`retrybox.worker.enabled=false` starts an API-only instance: HTTP endpoints and the outbox publisher,
+but no execution, recovery, or retry promotion. A worker instance runs with the worker runtime
+enabled and can disable its web server. Listener containers start only for worker instances, and
+listener shutdown is ordered before worker runtime shutdown so in-flight handlers can settle before
+the database pool closes.
+
+**Consequences.**
+
+- Multiple workers can run against one database and one broker with independent concurrency.
+- Scaling is a deployment concern, not a code change.
+- The artifact keeps one build, one migration history, and one configuration model.
+- Extracting physical services remains possible later once independent scaling or failure isolation
+  is actually required.

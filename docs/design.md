@@ -3,49 +3,48 @@
 ## 1. Scope
 
 RetryBox accepts background jobs over HTTP, stores them in PostgreSQL, executes them with a bounded
-worker pool, and exposes their lifecycle for inspection and control. Stage 1 is a single
-modular-monolith deployment with one PostgreSQL database. The same artifact can run API-only by
-setting `retrybox.worker.enabled=false`.
+worker pool, and exposes their lifecycle for inspection and control. Stage 2 keeps the modular
+monolith and adds a transactional outbox plus RabbitMQ so API instances and independent worker
+instances can be deployed separately. PostgreSQL remains the system of record; RabbitMQ carries only
+short-lived "job ready" notifications.
 
-The reliability contract is **at-least-once execution**. A handler may run more than once when a
-worker crashes, a lease expires, or a completion is fenced. Handlers must make their side effects
-idempotent, using the job id as the idempotency key.
+The reliability contract is **at-least-once execution with idempotent handlers**. A handler may run
+more than once when a worker crashes, a lease expires, a completion is fenced, or a notification is
+redelivered. Handlers must make their side effects idempotent, using the job id as the idempotency
+key.
 
 ## 2. Runtime topology
 
 ```
-                       ┌─────────────────────────────┐
-   HTTP clients ──────►│  api (Spring MVC)           │
-                       │  JobController              │
-                       └──────────────┬──────────────┘
-                                      │ submit / read / cancel / retry
-                       ┌──────────────▼──────────────┐
-                       │  job (domain services)      │
-                       │  JobService, state machine  │
-                       └──────────────┬──────────────┘
-                                      │ JobRepository
-                       ┌──────────────▼──────────────┐
-                       │  persistence (JDBC)         │
-                       │  JdbcJobRepository          │
-                       └──────────────┬──────────────┘
-                                      │
-                       ┌──────────────▼──────────────┐
-                       │  PostgreSQL                 │
-                       │  jobs / attempts / events   │
-                       └──────────────▲──────────────┘
-                                      │ claim / renew / complete
-                       ┌──────────────┴──────────────┐
-                       │  execution (worker runtime) │
-                       │  dispatcher, pool, handlers │
-                       └──────────────▲──────────────┘
-                                      │
-                ┌─────────────────────┴─────────────────────┐
-                │  retry (promotion)   recovery (sweeper)   │
-                └───────────────────────────────────────────┘
+   HTTP clients
+        │
+        ▼
+┌──────────────────────┐          ┌──────────────────────────────┐
+│ API role             │          │ Worker role (1..N)           │
+│ JobController        │          │ JobMessageConsumer           │
+│ JobService           │          │ JobExecutor / JobDispatcher  │
+│ OutboxPublisher      │          │ Recovery / RetryScheduler    │
+└──────────┬───────────┘          │ OutboxPublisher              │
+           │                      └──────────┬───────────────────┘
+           │ SQL                             │ SQL        ▲ consume
+           ▼                                 ▼            │
+┌──────────────────────────────────────────────────┐      │
+│ PostgreSQL                                       │      │
+│ jobs / job_attempts / job_events / outbox_events │      │
+└──────────────────────────────────────────────────┘      │
+           │ outbox rows                                 │
+           ▼                                             │
+┌──────────────────────────────────────────────────┐      │
+│ RabbitMQ                                         │      │
+│ retrybox.jobs ──► retrybox.jobs.ready ───────────┼──────┘
+│ retrybox.jobs.dlx ──► retrybox.jobs.dead         │
+└──────────────────────────────────────────────────┘
 ```
 
-Both API and worker paths use the same `JobRepository`. The worker role is optional at runtime; the
-API remains usable without it.
+All roles use the same `JobRepository` and the same artifact. An API-only instance sets
+`retrybox.worker.enabled=false`; it still runs the outbox publisher because it accepts new jobs. A
+worker instance enables the worker runtime, consumes the ready queue, and publishes notifications
+created by retry promotion and lease recovery. A single all-in-one instance runs both roles.
 
 ## 3. Module responsibilities
 
@@ -53,10 +52,12 @@ API remains usable without it.
 | --- | --- |
 | `api` | HTTP contract, DTOs, tenant header, RFC 9457 problem details |
 | `job` | Domain model, state machine, submission, admission, cancellation, retry semantics |
+| `outbox` | Outbox event model, repository contract, notification event factory |
+| `messaging` | RabbitMQ topology, publication, consumption, delivery metrics |
 | `execution` | Handler contract, registry, dispatcher, worker pool, execution and outcome recording |
 | `retry` | Failure classification, backoff policy, promotion of due retries |
 | `recovery` | Lease heartbeat, cancellation delivery, expired-lease sweeping |
-| `persistence` | All SQL and row mapping |
+| `persistence` | All SQL and row mapping, including the outbox |
 | `observability` | Database availability and job inventory gauges |
 | `platform` | JSON canonicalization, hashing, payload validation helpers |
 | `config` | Typed properties, scheduler, clock, worker identity, OpenAPI |
@@ -98,7 +99,7 @@ A failed execution is not a state. It is recorded as an attempt outcome (`SUCCEE
   `COMPLETED`, `RETRY_SCHEDULED`, `RETRY_PROMOTED`, `DEAD`, `CANCELLED`, `CANCEL_REQUESTED`,
   `MANUAL_RETRY`, `LEASE_EXPIRED`, `STALE_RESULT_REJECTED`.
 
-Events share the transaction of the state change they describe.
+Events share the transaction of the state change they describe. Outbox rows do too.
 
 ## 5. Schema
 
@@ -122,9 +123,34 @@ CREATE UNIQUE INDEX ux_jobs_tenant_idempotency
 The claim index matches the scheduler order: lowest priority value first, then earliest due time,
 then FIFO by creation.
 
-## 6. Atomic claiming
+`V2__create_outbox_events.sql` adds the outbox:
 
-A worker claims at most one job per call:
+```sql
+CREATE TABLE outbox_events (
+    id UUID PRIMARY KEY,
+    aggregate_type VARCHAR(64) NOT NULL,
+    aggregate_id UUID NOT NULL,
+    event_type VARCHAR(64) NOT NULL,
+    payload JSONB NOT NULL,
+    available_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    published_at TIMESTAMPTZ,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    next_attempt_at TIMESTAMPTZ NOT NULL,
+    last_error TEXT
+);
+
+CREATE INDEX ix_outbox_dispatch
+    ON outbox_events (next_attempt_at, available_at, created_at)
+    WHERE published_at IS NULL;
+```
+
+`ix_outbox_dispatch` is partial so published history does not slow down the dispatcher. The aggregate
+index supports inspection of the notification trail for a job.
+
+## 6. Claiming
+
+A worker claims at most one job per database transaction. The database-polling dispatcher uses:
 
 ```sql
 WITH candidate AS (
@@ -155,8 +181,27 @@ concurrent workers step over each other's in-flight rows instead of blocking. `a
 incremented at claim time so a worker crash still consumes an attempt. A `job_attempts` row and a
 `CLAIMED` event are inserted in the same transaction.
 
-The dispatcher acquires a permit before claiming, so the number of claimed-but-not-running jobs is
-bounded by worker concurrency plus queue capacity.
+When messaging is enabled, the worker does not run the database-polling loop. A notification instead
+performs a targeted claim by id:
+
+```sql
+UPDATE jobs
+SET status = 'RUNNING',
+    locked_by = :workerId,
+    lease_expires_at = :leaseUntil,
+    started_at = COALESCE(started_at, :now),
+    attempt_count = attempt_count + 1,
+    claim_generation = claim_generation + 1,
+    version = version + 1
+WHERE id = :jobId
+  AND status = 'PENDING'
+  AND next_execution_at <= :now
+  AND attempt_count < max_attempts
+RETURNING *;
+```
+
+The same fencing, attempt history, and lease rules apply. The predicate is what makes duplicate
+notifications harmless: only one consumer can move the job out of `PENDING`.
 
 ## 7. Leases, heartbeat, and fencing
 
@@ -191,9 +236,13 @@ delay = min(initialDelay * multiplier^(attempt - 1), maxDelay)
 delay = delay * random(1 - jitter, 1 + jitter)
 ```
 
-The job becomes `RETRY_WAIT` with `next_execution_at = now + delay`. A scheduler promotes due jobs to
-`PENDING`, writing `RETRY_PROMOTED`. A permanent failure or exhausted budget moves the job directly
-to `DEAD`.
+The job becomes `RETRY_WAIT` with `next_execution_at = now + delay`. The `RetryScheduler` promotes
+due jobs to `PENDING` in a transaction that also inserts a `RETRY_PROMOTED` outbox row. A permanent
+failure or exhausted budget moves the job directly to `DEAD`.
+
+The PostgreSQL-backed scheduler remains the only application-level retry scheduler. RabbitMQ delayed
+retry is a transport mechanism for notifications that could not be processed, not a replacement for
+job retry policy.
 
 ## 9. Recovery
 
@@ -202,13 +251,125 @@ job, in a transaction:
 
 - cancellation requested → `CANCELLED`
 - attempts exhausted → `DEAD`
-- otherwise → `PENDING` with `next_execution_at = now`
+- otherwise → `PENDING` with `next_execution_at = now`, plus a `LEASE_RECOVERED` outbox row
 
 Recovery increments `claim_generation`, clears ownership/lease fields, sets `completed_at` for
 terminal outcomes, closes the abandoned attempt, and appends `LEASE_EXPIRED`. The generation increment
-fences the previous worker even if it is still alive.
+fences the previous worker even if it is still alive. Recovery only runs on worker instances.
 
-## 10. Cancellation
+## 10. Transactional outbox
+
+### 10.1 Atomicity
+
+A job becomes claimable and a notification intent must become durable together. The following
+transitions insert an `outbox_events` row in the same database transaction as the state change:
+
+| Transition | Reason |
+| --- | --- |
+| Submission | `SUBMITTED` |
+| Claim release | `CLAIM_RELEASED` |
+| Lease recovery to `PENDING` | `LEASE_RECOVERED` |
+| Retry promotion | `RETRY_PROMOTED` |
+| Manual retry | `MANUAL_RETRY` |
+
+A deferred notification observed by a consumer (a notification that arrived before the job's
+scheduled time) is also recorded as `DEFERRED_NOTIFICATION` with `available_at` set to the job's
+execution time.
+
+If the job transaction rolls back, the outbox row rolls back with it. If it commits, the notification
+intent survives broker outages and process crashes.
+
+### 10.2 Publication
+
+`OutboxPublisherRuntime` schedules `OutboxPublisher` on every role while messaging is enabled.
+Each cycle:
+
+1. Claims a batch of due rows (`published_at IS NULL`, `available_at <= now`,
+   `next_attempt_at <= now`) ordered by `available_at`, `created_at`.
+2. Sets a publisher lease in `next_attempt_at` and increments `attempts`, so two publishers do not
+   repeatedly publish the same row and a crashed publisher releases its rows after the lease.
+3. Publishes a persistent JSON message with `messageId` equal to the outbox event id.
+4. Waits for broker settlement up to `publish-confirm-timeout`.
+5. Marks the row `published_at` only after acceptance.
+6. On failure, records the error, schedules exponential backoff
+   (`publish-initial-backoff` doubling to `publish-max-backoff`), and defers the rest of the claimed
+   batch so a broker outage does not consume every row's retry budget.
+
+A crash after broker acceptance but before `markPublished` republishes the row later. This is
+intentional: publication is at-least-once, and the consumer's targeted claim prevents duplicate
+execution.
+
+### 10.3 Message shape
+
+```json
+{
+  "eventId": "b5c7...",
+  "jobId": "0f31...",
+  "eventType": "JOB_READY",
+  "occurredAt": "2026-12-12T11:30:00Z"
+}
+```
+
+The consumer needs only `jobId`. The other fields support tracing and broker inspection. The database
+payload (type, tenant, reason) is stored in `outbox_events.payload` for audit.
+
+## 11. RabbitMQ topology and delivery semantics
+
+### 11.1 Topology
+
+| Resource | Kind | Purpose |
+| --- | --- | --- |
+| `retrybox.jobs` | durable direct exchange | Accepts `job.ready` publications |
+| `retrybox.jobs.ready` | durable quorum queue | Work notifications, routing key `job.ready` |
+| `retrybox.jobs.dlx` | durable direct exchange | Dead-letter routing |
+| `retrybox.jobs.dead` | durable quorum queue | Poison and exhausted notifications |
+
+The ready queue configures a delivery limit of `consumer-max-retries + 1`, a dead-letter exchange,
+and a dead-letter routing key. Quorum queues provide durable replicated storage and broker-side
+delayed retry. The listener uses manual settlement, no default requeue, `consumers-per-queue` equal
+to worker concurrency, and `initial-credits` equal to `consumer-prefetch`.
+
+The dead-letter queue is intentionally separate from application-level `DEAD` jobs. A dead-lettered
+notification is an operational signal; the job itself remains in PostgreSQL and is recovered by its
+lease or retry path.
+
+### 11.2 Consumption and acknowledgment
+
+A consumer handles a notification as follows:
+
+1. If the worker runtime is not accepting work, requeue without touching the database.
+2. Parse `jobId`. A malformed body is discarded to the dead-letter queue and counted as poison.
+3. Call `claimById`. If the claim succeeds, execute the handler through the normal executor.
+4. If the executor reports that the attempt outcome was persisted, accept the message.
+5. If the job is no longer claimable:
+   - unknown job → discard to the dead-letter queue;
+   - not yet due → write a deferred outbox event and accept;
+   - otherwise → treat as a duplicate, accept, and increment the duplicate counter.
+6. If claiming or execution throws a transient infrastructure exception, use broker delayed retry
+   with `consumer-retry-delay`.
+7. When `deliveryCount >= consumer-max-retries`, discard to the dead-letter queue instead of
+   retrying again.
+
+`accept()` is sent only after the database records the outcome. A crash before settlement causes
+redelivery, which is safe because `claimById` is atomic. A business failure is persisted as a failed
+attempt and the next state (`RETRY_WAIT` or `DEAD`) before acknowledgment; it never reaches the
+broker dead-letter queue.
+
+### 11.3 Retry domains
+
+There are three distinct retry mechanisms:
+
+| Mechanism | Owns | Trigger |
+| --- | --- | --- |
+| Broker delayed retry | Notification delivery | Database/broker infrastructure failure in the consumer |
+| PostgreSQL retry scheduler | Job execution | Handler failure classified as transient |
+| Lease recovery | Abandoned executions | Worker crash, expired lease, lost heartbeat |
+
+Keeping them separate means the attempt budget, backoff policy, and `job_events` trail stay
+authoritative in PostgreSQL, while the broker absorbs transient transport failures without hot
+loops.
+
+## 12. Cancellation
 
 | Current state | Behavior |
 | --- | --- |
@@ -220,7 +381,7 @@ If a `RUNNING` job's lease expires with a cancellation request, recovery resolve
 rather than scheduling another attempt. Repeated cancellation requests for a running job are
 idempotent and return the existing request timestamp.
 
-## 11. Idempotent submission
+## 13. Idempotent submission
 
 `POST /api/jobs` accepts an optional `Idempotency-Key`. Uniqueness is per tenant.
 
@@ -234,7 +395,7 @@ idempotent and return the existing request timestamp.
 Canonical JSON sorts object keys recursively and preserves array order. PostgreSQL `JSONB` may
 reformat the stored text representation; semantic JSON comparison is required by consumers.
 
-## 12. API
+## 14. API
 
 All endpoints require `X-Tenant-Id`. The header is validated and every query is tenant-scoped.
 
@@ -279,7 +440,7 @@ Errors use RFC 9457 `application/problem+json` with a stable `urn:retrybox:probl
 The API exception handler is ordered ahead of Boot's default problem-details handler so these
 contracts win.
 
-## 13. Admission and validation
+## 15. Admission and validation
 
 - Tenant id: `[A-Za-z0-9_-]{1,64}`.
 - Idempotency key: at most 128 characters; blank is treated as absent.
@@ -290,29 +451,43 @@ contracts win.
 - Schema version: exactly 1 in this deployment.
 - Pending jobs per tenant: `max-pending-per-tenant` (default 10,000).
 
-## 14. Worker lifecycle
+## 16. Worker lifecycle and runtime roles
 
-1. Application context starts, Flyway migrates the schema.
-2. `WorkerRuntime` starts recovery and retry promotion, then schedules the poll loop.
-3. Each poll claims while permits and due jobs are available, submitting executions to a bounded pool.
-4. On shutdown: stop claiming, stop maintenance tasks, interrupt idle workers, drain for
-   `shutdown-grace`, then release or abandon unfinished work.
-5. `@PreDestroy` on the worker state interrupts remaining daemon threads. Leases recover anything
-   that could not finish.
+1. Application context starts, Flyway migrates the schema, and RabbitMQ topology is declared when
+   messaging is enabled.
+2. `WorkerRuntime` starts recovery and retry promotion (worker role only).
+3. With messaging disabled, it schedules the database poll loop. With messaging enabled, listener
+   containers consume notifications instead; the polling loop is not started.
+4. Each notification claims its job and submits the execution to the bounded pool. The listener
+   container starts only when `retrybox.worker.enabled=true`, so API-only instances never consume.
+5. On shutdown, listener containers stop accepting new notifications before the worker runtime
+   drains, then maintenance tasks stop, idle workers are interrupted, and handlers get
+   `shutdown-grace` to finish. Unfinished work is left to lease recovery.
 
-Worker threads are daemon threads so a handler that ignores interrupts cannot block JVM exit.
+Roles are configuration, not separate code:
 
-## 15. Observability
+| Role | Settings |
+| --- | --- |
+| API-only | `retrybox.worker.enabled=false`, messaging enabled |
+| Worker-only | `retrybox.worker.enabled=true`, `spring.main.web-application-type=none` |
+| All-in-one | defaults |
+
+Worker threads and scheduler threads are daemon threads so a handler that ignores interrupts cannot
+block JVM exit.
+
+## 17. Observability
 
 Micrometer counters/gauges cover submissions, completions by type/status/outcome, retries, dead
 jobs, lease loss, stale results, deadline overruns, admission rejections, idempotent replays,
-conflicts, and current job inventory by status. `DatabaseAvailability` and `JobInventoryMetrics`
-provide operational gauges.
+conflicts, and current job inventory by status. Messaging adds counters for outbox publications and
+failures, consumed notifications, duplicate notifications, delayed retries, dead-lettered
+notifications, and poison messages. `DatabaseAvailability` and `JobInventoryMetrics` provide
+operational gauges.
 
 Actuator exposes health, info, metrics, and Prometheus. The console log pattern includes job, worker,
 and attempt MDC-style fields; the `prod` profile emits ECS JSON.
 
-## 16. Failure behavior summary
+## 18. Failure behavior summary
 
 | Failure | Outcome |
 | --- | --- |
@@ -327,27 +502,45 @@ and attempt MDC-style fields; the `prod` profile emits ECS JSON.
 | Same idempotency key, same request | Original job returned, no duplicate |
 | Same idempotency key, different request | `409` conflict |
 | Database unavailable on API request | `503` with `Retry-After` |
+| RabbitMQ unavailable during publication | Outbox row backs off and is republished later |
+| RabbitMQ unavailable while workers idle | No execution until publication resumes; committed jobs remain in PostgreSQL |
+| Notification redelivered after consumer crash | Targeted claim is a duplicate; accepted without another attempt |
+| Transient database failure in consumer | Broker delayed retry; lease recovery remains the backstop |
+| Malformed or unknown-job notification | Discarded to the broker dead-letter queue |
+| Notification delivery budget exhausted | Dead-lettered; lease recovery repairs the job state |
 
-## 17. Testing strategy
+## 19. Testing strategy
 
 - Unit tests: state machine, retry policy, failure classification, canonical JSON/hash, executor
-  outcome resolution and fencing behavior.
-- Repository integration tests against `postgres:19-alpine3.25`: priority claiming, concurrent
-  `SKIP LOCKED` claims, lease fencing, recovery outcomes, retry promotion, manual retry, idempotency
-  uniqueness, and tenant-scoped listing.
+  outcome resolution and fencing behavior, consumer settlement decisions, and outbox publication
+  behavior.
+- Repository integration tests against `postgres:19-alpine3.25`: priority claiming, targeted
+  claiming, concurrent `SKIP LOCKED` claims, lease fencing, recovery outcomes, retry promotion,
+  manual retry, idempotency uniqueness, tenant-scoped listing, outbox claiming/backoff, and atomic
+  job-plus-outbox writes.
 - Service integration tests: submission, replay/conflict races, admission, cancellation, manual
   retry.
 - API integration tests: contract statuses, headers, problem details, tenant isolation.
 - Execution integration tests: real worker runtime completes jobs, invalid payloads go `DEAD`, and
   concurrent jobs produce one attempt each.
+- Messaging integration tests against `rabbitmq:4.4.1-management-alpine`: outbox publication,
+  duplicate notification handling, republication after a simulated crash, poison-message and
+  unknown-job dead-lettering, and two independent worker contexts completing every job exactly once.
 - ArchUnit: dependency directions and cycle freedom.
 
-The suite is self-contained: Testcontainers starts the same PostgreSQL image used by
-`compose.yaml`, and the worker is disabled for API/repository tests.
+The suite is self-contained: Testcontainers starts the same PostgreSQL and RabbitMQ images used by
+`compose.yaml`. Tests that do not need a broker disable messaging; API-only and repository tests also
+disable the worker runtime.
 
-## 18. Stage 2 evolution
+## 20. Operational notes
 
-Stage 2 adds RabbitMQ, a transactional outbox, and multiple worker deployments. The database remains
-the source of truth; messaging is a wake-up/fan-out mechanism. API and worker roles can already be
-separated with `retrybox.worker.enabled=false`. No schema migration milestone is required because the
-outbox is additive.
+- Run at least one API role and one worker role when messaging is enabled. Scaling workers only
+  requires starting more instances against the same database and broker.
+- A worker instance that cannot reach RabbitMQ cannot receive notifications, but it can still
+  recover expired leases and promote retries on its recovery schedule; those events are published
+  when connectivity returns.
+- Monitor the outbox pending count (`retrybox.outbox.*` metrics and `outbox_events` rows with
+  `published_at IS NULL`), the ready-queue depth, and the dead-letter queue. A growing outbox means
+  publication is failing; a growing dead-letter queue means consumers are rejecting notifications.
+- The outbox and dead-letter queues are at-least-once boundaries. Deduplicate by job id and inspect
+  job state in PostgreSQL before acting on a dead-lettered message.
