@@ -18,7 +18,13 @@ import com.shvmpk.retrybox.support.RabbitTestSupport;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.BeforeEach;
@@ -130,6 +136,49 @@ class RabbitMessagingIntegrationTest extends RabbitTestSupport {
         assertThat(reloaded.status()).isEqualTo(JobStatus.COMPLETED);
         assertThat(reloaded.attemptCount()).isEqualTo(1);
         assertThat(repository.findAttempts(completed.id())).hasSize(1);
+        assertThat(queueDepth(RabbitMessagingConfig.DEAD_LETTER_QUEUE)).isZero();
+    }
+
+    @Test
+    void concurrentDuplicateNotificationsForTheSameJobProduceOneAttempt() throws Exception {
+        JobSubmissionResult result = jobService.submit(new JobSubmissionCommand(
+                JobFixtures.TENANT,
+                JobType.EMAIL_NOTIFICATION,
+                "{\"recipient\":\"user@example.com\",\"subject\":\"Duplicate race\"}",
+                null,
+                null,
+                null,
+                null,
+                "messaging-duplicate-race"));
+        UUID jobId = result.job().id();
+
+        int duplicates = 8;
+        ExecutorService executor = Executors.newFixedThreadPool(duplicates);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            List<Future<?>> publications = new ArrayList<>();
+            for (int index = 0; index < duplicates; index++) {
+                publications.add(executor.submit(() -> {
+                    start.await();
+                    notificationPublisher.publishReady(
+                            notificationBody(jobId), UUID.randomUUID().toString());
+                    return null;
+                }));
+            }
+            start.countDown();
+            for (var publication : publications) {
+                publication.get(10, TimeUnit.SECONDS);
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+
+        Job completed = awaitJob(jobId, JobStatus.COMPLETED);
+        Thread.sleep(750);
+
+        Job reloaded = repository.findById(completed.id()).orElseThrow();
+        assertThat(reloaded.attemptCount()).isEqualTo(1);
+        assertThat(repository.findAttempts(jobId)).hasSize(1);
         assertThat(queueDepth(RabbitMessagingConfig.DEAD_LETTER_QUEUE)).isZero();
     }
 

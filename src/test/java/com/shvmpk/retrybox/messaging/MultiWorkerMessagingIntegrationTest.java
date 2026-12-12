@@ -125,7 +125,7 @@ class MultiWorkerMessagingIntegrationTest extends RabbitTestSupport {
         arguments.add("--spring.datasource.password=" + POSTGRES.getPassword());
         arguments.add("--spring.datasource.hikari.maximum-pool-size=4");
         arguments.add("--spring.amqp.rabbitmq.host=" + RABBIT.getHost());
-        arguments.add("--spring.amqp.rabbitmq.port=" + RABBIT.getAmqpPort());
+        arguments.add("--spring.amqp.rabbitmq.port=" + amqpPort());
         arguments.add("--spring.amqp.rabbitmq.username=" + RABBIT.getAdminUsername());
         arguments.add("--spring.amqp.rabbitmq.password=" + RABBIT.getAdminPassword());
         arguments.add("--retrybox.worker.enabled=true");
