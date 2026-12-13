@@ -341,3 +341,29 @@ the database pool closes.
 - The artifact keeps one build, one migration history, and one configuration model.
 - Extracting physical services remains possible later once independent scaling or failure isolation
   is actually required.
+
+## ADR-017: FIFO delivery in messaging mode instead of strict priority ordering
+
+**Status:** accepted.
+
+**Decision.** The messaging topology uses one FIFO ready queue per deployment. Job priority remains
+in PostgreSQL and still controls claim order in database-polling mode, but it does not reorder
+RabbitMQ notifications. Workers claim only the notified job id, so dispatch order is broker
+delivery order; concurrent consumers further relax execution ordering.
+
+**Consequences.**
+
+- Delivery order is predictable and fair: sustained high-priority traffic cannot starve lower
+  priorities, and there are no empty priority queues or reserved consumers to operate.
+- Deployments that need strict ordering must disable messaging and use the database-polling worker,
+  where the claim query orders by priority, due time, and creation time.
+- Priority remains a durable job attribute and is available to future scheduling strategies.
+
+**Rejected alternatives.**
+
+- One queue and consumer set per priority band: multiplies topology, reserves idle capacity, and
+  still needs an aging rule to prevent starvation.
+- A scheduler that delays low-priority notifications: adds a second scheduling authority beside the
+  PostgreSQL retry scheduler and complicates recovery.
+- Priority-ordered consumer selection: RabbitMQ delivers from a queue in FIFO order; client-side
+  reordering would buffer acknowledged work and weaken backpressure.

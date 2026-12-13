@@ -203,6 +203,27 @@ RETURNING *;
 The same fencing, attempt history, and lease rules apply. The predicate is what makes duplicate
 notifications harmless: only one consumer can move the job out of `PENDING`.
 
+### 6.1 Priority and ordering
+
+`priority` is stored on every job and is always available in the API and schema. In database-polling
+mode, the claim query orders candidates by `priority ASC, next_execution_at ASC, created_at ASC`, so
+lower numeric values are claimed first and priority acts as a global ordering key.
+
+In messaging mode, workers do not scan the jobs table. A notification targets one job id and is
+delivered through the single FIFO ready queue `retrybox.jobs.ready`; consequently, broker delivery
+order is publication order, not priority order. Priority remains a durable attribute and is still
+respected by any database-polling deployment, but it does **not** reorder RabbitMQ notifications.
+Running more than one consumer also means execution order is not guaranteed even for equal
+priorities.
+
+This is a deliberate Stage 2 limitation. Strict priority in messaging mode would require either one
+queue and consumer set per priority band or a scheduler that holds lower-priority notifications
+until higher-priority work is empty. Both approaches add starvation and fairness problems: a
+continuous stream of high-priority work can permanently defer lower priorities. A production
+extension should use a small number of priority bands with reserved consumer capacity and an aging
+rule, not unbounded strict priority. Until then, deployments that require strict priority ordering
+should disable messaging and use the database-polling worker mode.
+
 ## 7. Leases, heartbeat, and fencing
 
 - The lease is `lease_expires_at = now + lease-duration` at claim time.
@@ -491,8 +512,15 @@ Micrometer counters/gauges cover submissions, completions by type/status/outcome
 jobs, lease loss, stale results, deadline overruns, admission rejections, idempotent replays,
 conflicts, and current job inventory by status. Messaging adds counters for outbox publications and
 failures, consumed notifications, duplicate notifications, delayed retries, dead-lettered
-notifications, and poison messages. `DatabaseAvailability` and `JobInventoryMetrics` provide
-operational gauges.
+notifications, and poison messages. `MessagingInventoryMetrics` adds scrape-time gauges for ready
+queue depth, dead-letter queue depth, and unpublished outbox rows; `DatabaseAvailability` and
+`JobInventoryMetrics` provide the remaining operational gauges.
+
+Queue depth comes from the broker's AMQP management extension, so every instance reports the same
+shared value. The outbox gauge reads PostgreSQL and is authoritative. If the broker or database
+cannot be reached during a scrape, the affected gauge reports `NaN` instead of failing the whole
+Prometheus endpoint; use the corresponding failure counters and logs to distinguish an outage from
+an empty queue.
 
 Actuator exposes health, info, metrics, and Prometheus. The console log pattern includes job, worker,
 and attempt MDC-style fields; the `prod` profile emits ECS JSON.
@@ -534,8 +562,20 @@ and attempt MDC-style fields; the `prod` profile emits ECS JSON.
 - Execution integration tests: real worker runtime completes jobs, invalid payloads go `DEAD`, and
   concurrent jobs produce one attempt each.
 - Messaging integration tests against `rabbitmq:4.4.1-management-alpine`: outbox publication,
-  duplicate notification handling, republication after a simulated crash, poison-message and
-  unknown-job dead-lettering, and two independent worker contexts completing every job exactly once.
+  duplicate notification handling, concurrent duplicate notifications for the same job, republication
+  after a simulated crash, poison-message and unknown-job dead-lettering, broker stop/restart with
+  outbox retention and automatic recovery, and two independent worker contexts completing every job
+  exactly once.
+- Distributed failure tests: a worker is stopped mid-handler while a second worker recovers the
+  expired lease; the late result is fenced, the abandoned attempt is recorded, and the stopped worker
+  can rejoin without replaying completed work. A separate process-restart test proves accepted jobs
+  survive independent application starts.
+- Database outage test: the PostgreSQL container is stopped while the API is running. New submissions
+  receive `503` with `Retry-After`, previously accepted jobs remain authoritative, and writes resume
+  after restart without partial rows.
+- Concurrency and load tests: 100 simultaneous service submissions, 200 concurrent HTTP submissions
+  executed exactly once by a bounded pool, and an explicit handler-instrumented proof that worker
+  concurrency never exceeds `retrybox.worker.concurrency`.
 - ArchUnit: dependency directions and cycle freedom.
 
 The suite is self-contained: Testcontainers starts the same PostgreSQL and RabbitMQ images used by
@@ -544,13 +584,94 @@ disable the worker runtime.
 
 ## 20. Operational notes
 
+### 20.1 Deployment shape
+
 - Run at least one API role and one worker role when messaging is enabled. Scaling workers only
   requires starting more instances against the same database and broker.
+- `compose.yaml` defines `postgres`, `rabbitmq`, `api`, and `worker`. The API and worker share the
+  image built from `Dockerfile`; the API sets `RETRYBOX_WORKER_ENABLED=false`, and the worker starts
+  with `spring.main.web-application-type=none`.
 - A worker instance that cannot reach RabbitMQ cannot receive notifications, but it can still
   recover expired leases and promote retries on its recovery schedule; those events are published
   when connectivity returns.
-- Monitor the outbox pending count (`retrybox.outbox.*` metrics and `outbox_events` rows with
-  `published_at IS NULL`), the ready-queue depth, and the dead-letter queue. A growing outbox means
-  publication is failing; a growing dead-letter queue means consumers are rejecting notifications.
-- The outbox and dead-letter queues are at-least-once boundaries. Deduplicate by job id and inspect
-  job state in PostgreSQL before acting on a dead-lettered message.
+
+### 20.2 Signals and dashboards
+
+Watch these before changing anything:
+
+| Signal | Meaning | First action |
+| --- | --- | --- |
+| `retrybox.outbox.pending` rising | Publication is failing or slower than admission | Check broker reachability, `outbox_events.last_error`, publisher logs |
+| `retrybox.messaging.queue.depth{queue="retrybox.jobs.ready"}` high | Workers cannot keep up or are down | Check worker health, consumer count, concurrency, handler latency |
+| `retrybox.messaging.queue.depth{queue="retrybox.jobs.dead"}` rising | Poison or exhausted notifications | Inspect message payloads, job state, and consumer logs before replaying |
+| `retrybox.jobs.oldest.pending.age.seconds` rising | Accepted work is waiting too long | Correlate with outbox/queue depth and worker capacity |
+| `retrybox.jobs.inventory{status="RUNNING"}` growing | Executions are stuck or leases are not expiring | Check worker heartbeats, database latency, recovery scheduler |
+| `retrybox.jobs.stale.results` increasing | Late workers are being fenced | Expected during worker loss; investigate if sustained |
+
+### 20.3 Broker restart
+
+1. Workers and publishers reconnect automatically; no manual restart is required.
+2. The outbox publisher retries with exponential backoff. Committed outbox rows remain in
+   PostgreSQL, and accepted jobs remain `PENDING` until a notification is published.
+3. After the broker returns, watch `retrybox.outbox.pending` fall and ready-queue depth rise. A job
+   is not lost if a notification is never delivered: lease recovery and the retry scheduler operate
+   from PostgreSQL.
+4. Durable quorum queues survive a broker restart. If the broker was recreated without its volume,
+   the topology is redeclared but previously queued notifications are gone; PostgreSQL remains the
+   source of truth, so restart workers or wait for recovery to republish claimable work. Do not
+   delete outbox rows to "fix" this.
+
+### 20.4 Worker loss
+
+1. The lost worker stops renewing its lease. After `lease-duration`, `RecoveryScheduler` returns the
+   job to `PENDING`, records the attempt as `ABANDONED`, and publishes a `LEASE_RECOVERED` outbox
+   row.
+2. If the old worker returns and tries to finish, its completion is fenced by `claim_generation` and
+   recorded as stale. It cannot overwrite the recovered attempt.
+3. Handlers must be idempotent because the recovered attempt can repeat an external side effect.
+   Use the job id as the key with downstream systems.
+4. Graceful shutdown releases in-flight claims when possible. A hard kill relies on lease recovery
+   and may duplicate one attempt.
+
+### 20.5 Dead-letter queue
+
+A message in `retrybox.jobs.dead` is a notification that could not be processed, not a dead job.
+The job itself remains authoritative in PostgreSQL. To recover:
+
+1. Inspect the message and the corresponding job row, attempts, and events.
+2. Fix the cause (unknown job, malformed publisher, persistent consumer infrastructure failure).
+3. Republish a `job.ready` message for the job id, or rely on lease recovery/retry promotion to
+   create a new outbox event. Duplicate notifications are safe.
+4. Purge only messages that have been investigated; a dead-letter queue is not a substitute for job
+   state reconciliation.
+
+### 20.6 Outbox retention
+
+Published outbox rows are retained for audit and troubleshooting. They are not needed for delivery
+correctness once `published_at` is set. Apply a bounded retention window during low traffic:
+
+```sql
+WITH expired AS (
+    SELECT id
+    FROM outbox_events
+    WHERE published_at < now() - interval '30 days'
+    ORDER BY published_at
+    LIMIT 10000
+)
+DELETE FROM outbox_events
+WHERE id IN (SELECT id FROM expired);
+```
+
+Run the statement repeatedly until it affects fewer than the batch size. Never delete rows where
+`published_at IS NULL`: those are the durable delivery intents. Size the window to the incident
+investigation period (for example, 7–30 days), monitor table bloat, and keep the partial dispatch
+index intact so cleanup does not slow publication.
+
+The broker dead-letter queue should have its own retention or manual review policy. Quorum queues do
+not expire messages by default, so an unreviewed dead-letter queue grows without bound.
+
+### 20.7 Priority
+
+Priority-driven ordering is guaranteed only in database-polling mode. In messaging mode the ready
+queue is FIFO and priority metadata does not reorder notifications. See section 6.1 for the fairness
+rationale and the conditions under which to disable messaging.

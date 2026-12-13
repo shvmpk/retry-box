@@ -15,15 +15,26 @@ the same notification more than once, so side effects must be keyed by job id.
 
 Requirements: Java 21, Docker, and the Maven wrapper.
 
+Run the whole stack, including one API instance and one worker instance, from the container image:
+
 ```bash
-docker compose up -d
+docker compose up --build -d
+```
+
+The API is available at `http://localhost:8080`, Swagger UI at
+`http://localhost:8080/swagger-ui.html`, health probes under `/actuator/health`, and the RabbitMQ
+management UI at `http://localhost:15672` (credentials `retrybox` / `retrybox`).
+
+For local development, run only the infrastructure in containers and the application on the host:
+
+```bash
+docker compose up -d postgres rabbitmq
 ./mvnw spring-boot:run
 ```
 
-Docker Compose starts PostgreSQL 19 and RabbitMQ 4.4. The API is available at
-`http://localhost:8080`, Swagger UI at `http://localhost:8080/swagger-ui.html`, health probes under
-`/actuator/health`, and the RabbitMQ management UI at `http://localhost:15672` (credentials
-`retrybox` / `retrybox`).
+The container mode builds and runs the image tagged `retrybox:local`. The API container runs with
+`RETRYBOX_WORKER_ENABLED=false`; the worker container disables the HTTP server and consumes
+notifications. Both roles run the outbox publisher.
 
 Submit a job:
 
@@ -86,6 +97,36 @@ execution is not a transport failure: the attempt and next job state are committ
 notification is acknowledged normally. The PostgreSQL-backed retry scheduler is still the only
 application-level retry scheduler.
 
+## Priority and ordering
+
+Every job carries a priority (0–1000, lower runs first). With messaging disabled, the database claim
+query orders by priority, then due time, then creation time. With messaging enabled, notifications
+are delivered through one FIFO ready queue, so priority metadata does not reorder broker deliveries.
+This is a deliberate trade-off: strict priority bands can starve lower-priority work, and the Stage 2
+topology favors predictable, fair FIFO delivery. Deployments that require strict priority ordering
+should run workers in database-polling mode (`RETRYBOX_MESSAGING_ENABLED=false`). Multiple worker
+threads mean execution order is not guaranteed even for equal priorities in either mode. See
+[`docs/design.md`](docs/design.md#61-priority-and-ordering) for the full rationale.
+
+## Observability and operations
+
+Prometheus metrics are exposed at `/actuator/prometheus`. Prometheus renders Micrometer names with
+underscores; the table uses the scrape names. The most useful operational signals are:
+
+| Metric | Meaning |
+| --- | --- |
+| `retrybox_outbox_pending` | Committed notifications not yet accepted by RabbitMQ |
+| `retrybox_messaging_queue_depth{queue="retrybox.jobs.ready"}` | Work waiting for consumers |
+| `retrybox_messaging_queue_depth{queue="retrybox.jobs.dead"}` | Notifications rejected by consumers |
+| `retrybox_jobs_oldest_pending_age_seconds` | Age of the oldest job waiting to run |
+| `retrybox_jobs_inventory{status="RUNNING"}` | Executions currently holding a lease |
+
+Queue depth is read from the broker's AMQP management extension at scrape time; the outbox gauge is
+read from PostgreSQL. If a dependency is unavailable, the affected gauge reports `NaN` rather than
+failing the scrape. The operational runbook covering broker restarts, worker loss, dead-letter
+recovery, and outbox retention lives in
+[`docs/design.md`](docs/design.md#20-operational-notes).
+
 ## Configuration
 
 Every runtime setting has an environment variable override. The most important ones:
@@ -134,8 +175,13 @@ SPRING_PROFILES_ACTIVE=prod ./mvnw spring-boot:run
 
 `verify` runs unit tests, PostgreSQL- and RabbitMQ-backed integration tests through Testcontainers
 (`postgres:19-alpine3.25` and `rabbitmq:4.4.1-management-alpine`), multi-worker messaging coverage,
-ArchUnit boundary rules, JaCoCo reporting, and a Spotless format check. Apply formatting with
-`./mvnw spotless:apply`.
+broker restart and worker-loss recovery, database outage recovery, process restart, a 200-job
+concurrent load burst, ArchUnit boundary rules, JaCoCo reporting, and a Spotless format check. Apply
+formatting with `./mvnw spotless:apply`.
+
+The load-style test logs its elapsed time and jobs-per-second, but asserts correctness (all jobs
+completed exactly once) rather than a wall-clock target so it remains stable on shared CI hosts. The
+same test and the 100-submission burst test provide the Stage 2 load evidence.
 
 ## Design documentation
 
