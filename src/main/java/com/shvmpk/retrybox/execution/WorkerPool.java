@@ -3,7 +3,9 @@ package com.shvmpk.retrybox.execution;
 import com.shvmpk.retrybox.config.RetryBoxProperties;
 import java.time.Duration;
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -45,10 +47,19 @@ public class WorkerPool implements AutoCloseable {
                 config.concurrency(),
                 60,
                 TimeUnit.SECONDS,
-                new ArrayBlockingQueue<>(config.queueCapacity()),
+                queue(config),
                 threadFactory,
                 new ThreadPoolExecutor.AbortPolicy());
         this.executor.allowCoreThreadTimeOut(true);
+    }
+
+    private static BlockingQueue<Runnable> queue(RetryBoxProperties.Worker config) {
+        // A zero-capacity setting means direct handoff: work is rejected rather than queued when
+        // every worker thread is busy. ArrayBlockingQueue does not accept a zero capacity.
+        if (config.queueCapacity() == 0) {
+            return new SynchronousQueue<>();
+        }
+        return new ArrayBlockingQueue<>(config.queueCapacity());
     }
 
     public boolean submit(Runnable task) {
