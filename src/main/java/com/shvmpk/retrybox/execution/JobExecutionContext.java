@@ -1,7 +1,7 @@
 package com.shvmpk.retrybox.execution;
 
-import com.shvmpk.retrybox.job.Job;
-import com.shvmpk.retrybox.job.JobType;
+import com.shvmpk.retrybox.job.domain.Job;
+import com.shvmpk.retrybox.job.domain.JobType;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import tools.jackson.databind.JsonNode;

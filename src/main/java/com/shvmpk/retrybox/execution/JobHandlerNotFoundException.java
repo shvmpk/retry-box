@@ -1,6 +1,6 @@
 package com.shvmpk.retrybox.execution;
 
-import com.shvmpk.retrybox.job.JobType;
+import com.shvmpk.retrybox.job.domain.JobType;
 import com.shvmpk.retrybox.retry.PermanentJobException;
 
 /**

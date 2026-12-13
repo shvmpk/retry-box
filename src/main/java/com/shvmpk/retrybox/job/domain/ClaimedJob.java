@@ -1,4 +1,4 @@
-package com.shvmpk.retrybox.job;
+package com.shvmpk.retrybox.job.domain;
 
 import java.util.UUID;
 

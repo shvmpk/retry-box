@@ -1,12 +1,12 @@
 package com.shvmpk.retrybox.execution;
 
-import com.shvmpk.retrybox.job.AttemptOutcome;
-import com.shvmpk.retrybox.job.ClaimedJob;
-import com.shvmpk.retrybox.job.Job;
-import com.shvmpk.retrybox.job.JobCompletion;
-import com.shvmpk.retrybox.job.JobMetrics;
 import com.shvmpk.retrybox.job.JobRepository;
-import com.shvmpk.retrybox.job.JobStatus;
+import com.shvmpk.retrybox.job.application.JobMetrics;
+import com.shvmpk.retrybox.job.domain.AttemptOutcome;
+import com.shvmpk.retrybox.job.domain.ClaimedJob;
+import com.shvmpk.retrybox.job.domain.Job;
+import com.shvmpk.retrybox.job.domain.JobCompletion;
+import com.shvmpk.retrybox.job.domain.JobStatus;
 import com.shvmpk.retrybox.platform.JsonCodec;
 import com.shvmpk.retrybox.recovery.LeaseGuard;
 import com.shvmpk.retrybox.recovery.LeaseManager;

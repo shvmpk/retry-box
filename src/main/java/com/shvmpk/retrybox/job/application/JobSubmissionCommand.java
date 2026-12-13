@@ -1,5 +1,6 @@
-package com.shvmpk.retrybox.job;
+package com.shvmpk.retrybox.job.application;
 
+import com.shvmpk.retrybox.job.domain.JobType;
 import java.time.Instant;
 
 public record JobSubmissionCommand(

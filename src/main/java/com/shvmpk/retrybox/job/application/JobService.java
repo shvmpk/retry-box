@@ -1,6 +1,17 @@
-package com.shvmpk.retrybox.job;
+package com.shvmpk.retrybox.job.application;
 
 import com.shvmpk.retrybox.config.RetryBoxProperties;
+import com.shvmpk.retrybox.job.DuplicateIdempotencyKeyException;
+import com.shvmpk.retrybox.job.JobFilter;
+import com.shvmpk.retrybox.job.JobPage;
+import com.shvmpk.retrybox.job.JobRepository;
+import com.shvmpk.retrybox.job.domain.InvalidJobStateException;
+import com.shvmpk.retrybox.job.domain.Job;
+import com.shvmpk.retrybox.job.domain.JobAttempt;
+import com.shvmpk.retrybox.job.domain.JobEvent;
+import com.shvmpk.retrybox.job.domain.JobEventType;
+import com.shvmpk.retrybox.job.domain.JobStatus;
+import com.shvmpk.retrybox.job.domain.JobType;
 import com.shvmpk.retrybox.platform.JsonCodec;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;

@@ -1,7 +1,7 @@
 package com.shvmpk.retrybox.observability;
 
 import com.shvmpk.retrybox.job.JobRepository;
-import com.shvmpk.retrybox.job.JobStatus;
+import com.shvmpk.retrybox.job.domain.JobStatus;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;

@@ -14,10 +14,10 @@ import com.shvmpk.retrybox.config.RetryBoxProperties;
 import com.shvmpk.retrybox.config.WorkerIdentity;
 import com.shvmpk.retrybox.execution.JobExecutor;
 import com.shvmpk.retrybox.execution.WorkerState;
-import com.shvmpk.retrybox.job.Job;
-import com.shvmpk.retrybox.job.JobMetrics;
 import com.shvmpk.retrybox.job.JobRepository;
-import com.shvmpk.retrybox.job.JobStatus;
+import com.shvmpk.retrybox.job.application.JobMetrics;
+import com.shvmpk.retrybox.job.domain.Job;
+import com.shvmpk.retrybox.job.domain.JobStatus;
 import com.shvmpk.retrybox.outbox.OutboxRepository;
 import com.shvmpk.retrybox.platform.JsonCodec;
 import com.shvmpk.retrybox.support.JobFixtures;
@@ -198,7 +198,8 @@ class JobMessageConsumerTest {
     @Test
     void acceptsOnlyRecordedOutcomes() {
         Job job = pendingJob(NOW);
-        com.shvmpk.retrybox.job.ClaimedJob claimed = new com.shvmpk.retrybox.job.ClaimedJob(job, UUID.randomUUID(), 1);
+        com.shvmpk.retrybox.job.domain.ClaimedJob claimed =
+                new com.shvmpk.retrybox.job.domain.ClaimedJob(job, UUID.randomUUID(), 1);
         when(workerState.isAcceptingWork()).thenReturn(true);
         when(message.body()).thenReturn(notification(job.id()).getBytes(StandardCharsets.UTF_8));
         when(message.messageIdAsString()).thenReturn("message-1");

@@ -2,7 +2,7 @@ package com.shvmpk.retrybox.execution.handler;
 
 import com.shvmpk.retrybox.execution.JobExecutionContext;
 import com.shvmpk.retrybox.execution.JobHandler;
-import com.shvmpk.retrybox.job.JobType;
+import com.shvmpk.retrybox.job.domain.JobType;
 import com.shvmpk.retrybox.platform.JsonPayloads;
 import java.util.Set;
 import org.slf4j.Logger;

@@ -3,14 +3,14 @@ package com.shvmpk.retrybox.persistence;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.shvmpk.retrybox.job.AttemptOutcome;
-import com.shvmpk.retrybox.job.ClaimedJob;
 import com.shvmpk.retrybox.job.DuplicateIdempotencyKeyException;
-import com.shvmpk.retrybox.job.Job;
-import com.shvmpk.retrybox.job.JobCompletion;
 import com.shvmpk.retrybox.job.JobRepository;
-import com.shvmpk.retrybox.job.JobStatus;
-import com.shvmpk.retrybox.job.JobType;
+import com.shvmpk.retrybox.job.domain.AttemptOutcome;
+import com.shvmpk.retrybox.job.domain.ClaimedJob;
+import com.shvmpk.retrybox.job.domain.Job;
+import com.shvmpk.retrybox.job.domain.JobCompletion;
+import com.shvmpk.retrybox.job.domain.JobStatus;
+import com.shvmpk.retrybox.job.domain.JobType;
 import com.shvmpk.retrybox.outbox.OutboxEvent;
 import com.shvmpk.retrybox.outbox.OutboxEvents;
 import com.shvmpk.retrybox.outbox.OutboxRepository;
@@ -216,8 +216,9 @@ class OutboxRepositoryIntegrationTest extends PostgresTestSupport {
                 jsonCodec);
     }
 
-    private com.shvmpk.retrybox.job.JobEvent submittedEvent(Job job) {
-        return new com.shvmpk.retrybox.job.JobEvent(null, job.id(), "SUBMITTED", null, JobStatus.PENDING, NOW, "{}");
+    private com.shvmpk.retrybox.job.domain.JobEvent submittedEvent(Job job) {
+        return new com.shvmpk.retrybox.job.domain.JobEvent(
+                null, job.id(), "SUBMITTED", null, JobStatus.PENDING, NOW, "{}");
     }
 
     private long countOutbox() {

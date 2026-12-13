@@ -1,6 +1,6 @@
 package com.shvmpk.retrybox.execution;
 
-import com.shvmpk.retrybox.job.JobType;
+import com.shvmpk.retrybox.job.domain.JobType;
 
 /**
  * Contract implemented by application code that performs the work behind a job.

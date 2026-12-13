@@ -1,11 +1,11 @@
 package com.shvmpk.retrybox.recovery;
 
 import com.shvmpk.retrybox.config.RetryBoxProperties;
-import com.shvmpk.retrybox.job.ClaimedJob;
-import com.shvmpk.retrybox.job.Job;
-import com.shvmpk.retrybox.job.JobMetrics;
 import com.shvmpk.retrybox.job.JobRepository;
-import com.shvmpk.retrybox.job.LeaseRenewal;
+import com.shvmpk.retrybox.job.application.JobMetrics;
+import com.shvmpk.retrybox.job.domain.ClaimedJob;
+import com.shvmpk.retrybox.job.domain.Job;
+import com.shvmpk.retrybox.job.domain.LeaseRenewal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;

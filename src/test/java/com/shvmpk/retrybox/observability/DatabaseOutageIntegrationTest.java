@@ -11,7 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.shvmpk.retrybox.api.ApiHeaders;
 import com.shvmpk.retrybox.job.JobFilter;
 import com.shvmpk.retrybox.job.JobRepository;
-import com.shvmpk.retrybox.job.JobStatus;
+import com.shvmpk.retrybox.job.domain.JobStatus;
 import com.shvmpk.retrybox.support.JobFixtures;
 import com.shvmpk.retrybox.support.PostgresTestSupport;
 import java.time.Duration;

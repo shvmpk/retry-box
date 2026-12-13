@@ -51,7 +51,9 @@ created by retry promotion and lease recovery. A single all-in-one instance runs
 | Package | Responsibility |
 | --- | --- |
 | `api` | HTTP contract, DTOs, tenant header, RFC 9457 problem details |
-| `job` | Domain model, state machine, submission, admission, cancellation, retry semantics |
+| `job` | Repository port, filters and pagination for the job core |
+| `job.domain` | Framework-free job records, status/type enums, state machine, domain exceptions |
+| `job.application` | Submission, admission, cancellation, metrics, application exceptions and commands |
 | `outbox` | Outbox event model, repository contract, notification event factory |
 | `messaging` | RabbitMQ topology, publication, consumption, delivery metrics |
 | `execution` | Handler contract, registry, dispatcher, worker pool, execution and outcome recording |
@@ -62,8 +64,9 @@ created by retry promotion and lease recovery. A single all-in-one instance runs
 | `platform` | JSON canonicalization, hashing, payload validation helpers |
 | `config` | Typed properties, scheduler, clock, worker identity, OpenAPI |
 
-ArchUnit enforces that `job` does not depend on adapters, that `api` does not reach into persistence
-or execution internals, and that module slices are cycle-free.
+ArchUnit enforces that the `job` core does not depend on adapters, that `job.domain` is independent
+of `job.application` and the repository port, that `api` does not reach into persistence or execution
+internals, and that module slices are cycle-free.
 
 ## 4. Domain model
 

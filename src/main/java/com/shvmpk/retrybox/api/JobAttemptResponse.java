@@ -1,7 +1,7 @@
 package com.shvmpk.retrybox.api;
 
-import com.shvmpk.retrybox.job.AttemptOutcome;
-import com.shvmpk.retrybox.job.JobAttempt;
+import com.shvmpk.retrybox.job.domain.AttemptOutcome;
+import com.shvmpk.retrybox.job.domain.JobAttempt;
 import java.time.Instant;
 import java.util.UUID;
 

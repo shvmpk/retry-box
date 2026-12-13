@@ -3,7 +3,7 @@ package com.shvmpk.retrybox.retry;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.shvmpk.retrybox.execution.JobHandlerNotFoundException;
-import com.shvmpk.retrybox.job.JobType;
+import com.shvmpk.retrybox.job.domain.JobType;
 import org.junit.jupiter.api.Test;
 
 class FailureClassifierTest {

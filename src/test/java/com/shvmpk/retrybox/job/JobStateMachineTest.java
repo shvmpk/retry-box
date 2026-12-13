@@ -3,6 +3,9 @@ package com.shvmpk.retrybox.job;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.shvmpk.retrybox.job.domain.InvalidJobStateException;
+import com.shvmpk.retrybox.job.domain.JobStateMachine;
+import com.shvmpk.retrybox.job.domain.JobStatus;
 import java.util.EnumSet;
 import java.util.Map;
 import java.util.Set;

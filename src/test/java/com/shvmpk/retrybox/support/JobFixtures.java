@@ -1,9 +1,9 @@
 package com.shvmpk.retrybox.support;
 
-import com.shvmpk.retrybox.job.ClaimedJob;
-import com.shvmpk.retrybox.job.Job;
-import com.shvmpk.retrybox.job.JobStatus;
-import com.shvmpk.retrybox.job.JobType;
+import com.shvmpk.retrybox.job.domain.ClaimedJob;
+import com.shvmpk.retrybox.job.domain.Job;
+import com.shvmpk.retrybox.job.domain.JobStatus;
+import com.shvmpk.retrybox.job.domain.JobType;
 import java.time.Instant;
 import java.util.UUID;
 

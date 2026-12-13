@@ -29,6 +29,14 @@ class ArchitectureTest {
                     "com.shvmpk.retrybox.retry..");
 
     @ArchTest
+    static final ArchRule job_domain_is_independent_of_application_layers = noClasses()
+            .that()
+            .resideInAPackage("com.shvmpk.retrybox.job.domain..")
+            .should()
+            .dependOnClassesThat()
+            .resideInAnyPackage("com.shvmpk.retrybox.job", "com.shvmpk.retrybox.job.application..");
+
+    @ArchTest
     static final ArchRule api_does_not_depend_on_runtime_internals = noClasses()
             .that()
             .resideInAPackage("com.shvmpk.retrybox.api..")

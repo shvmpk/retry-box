@@ -1,5 +1,8 @@
-package com.shvmpk.retrybox.job;
+package com.shvmpk.retrybox.job.application;
 
+import com.shvmpk.retrybox.job.domain.AttemptOutcome;
+import com.shvmpk.retrybox.job.domain.JobStatus;
+import com.shvmpk.retrybox.job.domain.JobType;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;

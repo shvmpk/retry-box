@@ -1,10 +1,10 @@
 package com.shvmpk.retrybox.api;
 
-import com.shvmpk.retrybox.job.AdmissionLimitExceededException;
 import com.shvmpk.retrybox.job.DuplicateIdempotencyKeyException;
-import com.shvmpk.retrybox.job.IdempotencyConflictException;
-import com.shvmpk.retrybox.job.InvalidJobStateException;
-import com.shvmpk.retrybox.job.JobNotFoundException;
+import com.shvmpk.retrybox.job.application.AdmissionLimitExceededException;
+import com.shvmpk.retrybox.job.application.IdempotencyConflictException;
+import com.shvmpk.retrybox.job.application.JobNotFoundException;
+import com.shvmpk.retrybox.job.domain.InvalidJobStateException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
 import java.time.Clock;

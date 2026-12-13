@@ -3,7 +3,7 @@ package com.shvmpk.retrybox.config;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.shvmpk.retrybox.job.JobType;
+import com.shvmpk.retrybox.job.domain.JobType;
 import com.shvmpk.retrybox.support.TestProperties;
 import java.time.Duration;
 import java.util.Map;

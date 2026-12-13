@@ -1,8 +1,8 @@
 package com.shvmpk.retrybox.api;
 
-import com.shvmpk.retrybox.job.Job;
-import com.shvmpk.retrybox.job.JobStatus;
-import com.shvmpk.retrybox.job.JobType;
+import com.shvmpk.retrybox.job.domain.Job;
+import com.shvmpk.retrybox.job.domain.JobStatus;
+import com.shvmpk.retrybox.job.domain.JobType;
 import com.shvmpk.retrybox.platform.JsonCodec;
 import java.time.Instant;
 import java.util.UUID;

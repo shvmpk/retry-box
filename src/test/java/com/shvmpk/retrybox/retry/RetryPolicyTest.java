@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
 
 import com.shvmpk.retrybox.config.RetryBoxProperties;
-import com.shvmpk.retrybox.job.JobType;
+import com.shvmpk.retrybox.job.domain.JobType;
 import com.shvmpk.retrybox.support.TestProperties;
 import java.time.Duration;
 import java.util.Map;

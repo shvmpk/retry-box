@@ -1,7 +1,7 @@
 package com.shvmpk.retrybox.retry;
 
 import com.shvmpk.retrybox.config.RetryBoxProperties;
-import com.shvmpk.retrybox.job.JobType;
+import com.shvmpk.retrybox.job.domain.JobType;
 import jakarta.annotation.PostConstruct;
 import java.time.Duration;
 import java.util.Arrays;

@@ -1,9 +1,9 @@
 package com.shvmpk.retrybox.recovery;
 
 import com.shvmpk.retrybox.config.RetryBoxProperties;
-import com.shvmpk.retrybox.job.Job;
-import com.shvmpk.retrybox.job.JobMetrics;
 import com.shvmpk.retrybox.job.JobRepository;
+import com.shvmpk.retrybox.job.application.JobMetrics;
+import com.shvmpk.retrybox.job.domain.Job;
 import com.shvmpk.retrybox.observability.DatabaseAvailability;
 import java.time.Clock;
 import java.util.List;

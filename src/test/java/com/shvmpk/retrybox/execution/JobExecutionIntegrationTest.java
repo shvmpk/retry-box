@@ -6,11 +6,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.shvmpk.retrybox.api.ApiHeaders;
-import com.shvmpk.retrybox.job.AttemptOutcome;
-import com.shvmpk.retrybox.job.Job;
-import com.shvmpk.retrybox.job.JobEventType;
 import com.shvmpk.retrybox.job.JobRepository;
-import com.shvmpk.retrybox.job.JobStatus;
+import com.shvmpk.retrybox.job.domain.AttemptOutcome;
+import com.shvmpk.retrybox.job.domain.Job;
+import com.shvmpk.retrybox.job.domain.JobEventType;
+import com.shvmpk.retrybox.job.domain.JobStatus;
 import com.shvmpk.retrybox.support.JobFixtures;
 import com.shvmpk.retrybox.support.PostgresTestSupport;
 import java.time.Duration;

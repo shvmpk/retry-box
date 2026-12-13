@@ -1,4 +1,4 @@
-package com.shvmpk.retrybox.job;
+package com.shvmpk.retrybox.job.domain;
 
 public record LeaseRenewal(boolean renewed, boolean cancellationRequested) {
 
