@@ -10,3 +10,5 @@ Requirement.md
 DESIGN_DECISIONS.md
 docs/
 compose.yaml
+load/
+.github/
