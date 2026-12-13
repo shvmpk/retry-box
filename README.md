@@ -141,7 +141,7 @@ Every runtime setting has an environment variable override. The most important o
 | `RETRYBOX_MESSAGING_PREFETCH` | `16` | Initial consumer credits per consumer |
 | `RETRYBOX_WORKER_ENABLED` | `true` | Run the claiming/execution runtime |
 | `RETRYBOX_WORKER_CONCURRENCY` | `4` | Concurrent handler executions |
-| `RETRYBOX_WORKER_QUEUE_CAPACITY` | `4` | Additional claimed jobs waiting for a worker |
+| `RETRYBOX_WORKER_QUEUE_CAPACITY` | `4` | Additional claimed jobs waiting for a worker; `0` uses direct handoff |
 | `RETRYBOX_HTTP_PORT` | `8080` | HTTP port |
 
 The AMQP 1.0 client reads `spring.amqp.rabbitmq.*`; the older `spring.rabbitmq.*` keys are not used.
@@ -175,9 +175,9 @@ SPRING_PROFILES_ACTIVE=prod ./mvnw spring-boot:run
 
 `verify` runs unit tests, PostgreSQL- and RabbitMQ-backed integration tests through Testcontainers
 (`postgres:19-alpine3.25` and `rabbitmq:4.4.1-management-alpine`), multi-worker messaging coverage,
-broker restart and worker-loss recovery, database outage recovery, process restart, a 200-job
-concurrent load burst, ArchUnit boundary rules, JaCoCo reporting, and a Spotless format check. Apply
-formatting with `./mvnw spotless:apply`.
+broker restart, worker-loss and graceful-shutdown recovery, database outage recovery, process restart,
+a 200-job concurrent load burst, ArchUnit boundary rules, JaCoCo reporting, and a Spotless format
+check. Apply formatting with `./mvnw spotless:apply`.
 
 The load-style test logs its elapsed time and jobs-per-second, but asserts correctness (all jobs
 completed exactly once) rather than a wall-clock target so it remains stable on shared CI hosts. The

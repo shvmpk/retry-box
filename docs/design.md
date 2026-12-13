@@ -570,6 +570,8 @@ and attempt MDC-style fields; the `prod` profile emits ECS JSON.
   expired lease; the late result is fenced, the abandoned attempt is recorded, and the stopped worker
   can rejoin without replaying completed work. A separate process-restart test proves accepted jobs
   survive independent application starts.
+- Graceful shutdown test: a draining worker finishes its in-flight job, stops claiming new work, and
+  leaves work accepted during the drain in `PENDING` for the next worker to execute once.
 - Database outage test: the PostgreSQL container is stopped while the API is running. New submissions
   receive `503` with `Retry-After`, previously accepted jobs remain authoritative, and writes resume
   after restart without partial rows.
