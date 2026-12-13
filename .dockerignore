@@ -1,0 +1,12 @@
+target/
+.git/
+.gitignore
+.idea/
+.openidea/
+*.iml
+HELP.md
+README.md
+Requirement.md
+DESIGN_DECISIONS.md
+docs/
+compose.yaml
