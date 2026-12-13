@@ -9,7 +9,7 @@ services:
     ports:
       - "5432:5432"
     volumes:
-      - retrybox-postgres-data:/var/lib/postgresql/data
+      - retrybox-postgres-data:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U retrybox -d retrybox"]
       interval: 5s
@@ -32,6 +32,61 @@ services:
       interval: 5s
       timeout: 5s
       retries: 12
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: retrybox:local
+    container_name: retrybox-api
+    environment:
+      RETRYBOX_DB_URL: jdbc:postgresql://postgres:5432/retrybox
+      RETRYBOX_DB_USER: retrybox
+      RETRYBOX_DB_PASSWORD: retrybox
+      RETRYBOX_RABBIT_HOST: rabbitmq
+      RETRYBOX_RABBIT_PORT: "5672"
+      RETRYBOX_RABBIT_USER: retrybox
+      RETRYBOX_RABBIT_PASSWORD: retrybox
+      RETRYBOX_WORKER_ENABLED: "false"
+      RETRYBOX_MESSAGING_ENABLED: "true"
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/actuator/health/readiness"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: retrybox:local
+    container_name: retrybox-worker
+    command: ["--spring.main.web-application-type=none"]
+    environment:
+      RETRYBOX_DB_URL: jdbc:postgresql://postgres:5432/retrybox
+      RETRYBOX_DB_USER: retrybox
+      RETRYBOX_DB_PASSWORD: retrybox
+      RETRYBOX_RABBIT_HOST: rabbitmq
+      RETRYBOX_RABBIT_PORT: "5672"
+      RETRYBOX_RABBIT_USER: retrybox
+      RETRYBOX_RABBIT_PASSWORD: retrybox
+      RETRYBOX_WORKER_ENABLED: "true"
+      RETRYBOX_MESSAGING_ENABLED: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
 
 volumes:
   retrybox-postgres-data:
