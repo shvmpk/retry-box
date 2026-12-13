@@ -288,7 +288,7 @@ These numbers show behavior, not a capacity guarantee.
 
 ## Documentation
 
-- [`DESIGN_DECISIONS.md`](DESIGN_DECISIONS.md) — decisions, trade-offs, and rejected alternatives in
-  plain English.
+- [`docs/DESIGN_DECISIONS.md`](docs/DESIGN_DECISIONS.md) — decisions, trade-offs, and rejected
+  alternatives in plain English.
 - [`docs/design.md`](docs/design.md) — the full design, schema, lifecycle, failure behavior, and
   operational runbook.

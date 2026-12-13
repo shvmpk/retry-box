@@ -1,6 +1,6 @@
 Requirement.md
 HELP.md
-INTERVIEW_SUMMARY.md
+docs/INTERVIEW_SUMMARY.md
 target/
 .mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/
