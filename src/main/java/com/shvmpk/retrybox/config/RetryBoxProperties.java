@@ -1,6 +1,5 @@
 package com.shvmpk.retrybox.config;
 
-import com.shvmpk.retrybox.job.JobType;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
@@ -38,14 +37,15 @@ public record RetryBoxProperties(
             @DecimalMin("1.0") double multiplier,
             @DecimalMin("0.0") @DecimalMax("1.0") double jitter,
             @Min(0) int manualRetryBudget,
-            Map<JobType, @Valid RetryPolicyOverride> policies) {
+            Map<String, @Valid RetryPolicyOverride> policies) {
 
         /**
-         * Resolves the effective policy for a job type. Global retry settings form the baseline;
-         * entries in {@code retrybox.retry.policies} override only the fields they set.
+         * Resolves the effective policy for a job type key (for example
+         * {@code email-notification}). Global retry settings form the baseline; entries in
+         * {@code retrybox.retry.policies} override only the fields they set.
          */
-        public RetryPolicyOverride policyFor(JobType type) {
-            RetryPolicyOverride override = policies == null ? null : policies.get(type);
+        public RetryPolicyOverride policyFor(String policyKey) {
+            RetryPolicyOverride override = policies == null ? null : policies.get(policyKey);
             if (override == null) {
                 return new RetryPolicyOverride(initialDelay, maxDelay, multiplier, jitter, defaultMaxAttempts);
             }

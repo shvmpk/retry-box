@@ -52,7 +52,7 @@ class RetryPolicyTest {
     void appliesTypeSpecificOverride() {
         RetryPolicy policy = new RetryPolicy(
                 propertiesWithPolicies(Map.of(
-                        JobType.REPORT_GENERATION,
+                        JobType.REPORT_GENERATION.policyKey(),
                         new RetryBoxProperties.RetryPolicyOverride(
                                 Duration.ofSeconds(30), Duration.ofMinutes(10), 3.0, 0.0, 2))),
                 random);
@@ -72,12 +72,24 @@ class RetryPolicyTest {
     void inheritsGlobalValuesForUnsetOverrideFields() {
         RetryPolicy policy = new RetryPolicy(
                 propertiesWithPolicies(Map.of(
-                        JobType.FILE_PROCESSING,
+                        JobType.FILE_PROCESSING.policyKey(),
                         new RetryBoxProperties.RetryPolicyOverride(null, null, null, null, 9))),
                 random);
         when(random.nextDouble()).thenReturn(0.5);
 
         assertThat(policy.delayForAttempt(JobType.FILE_PROCESSING, 2)).isEqualTo(Duration.ofSeconds(4));
+    }
+
+    @Test
+    void rejectsUnknownPolicyKeysAtStartup() {
+        RetryPolicy policy = new RetryPolicy(
+                propertiesWithPolicies(Map.of(
+                        "unknown-type", new RetryBoxProperties.RetryPolicyOverride(null, null, null, null, null))),
+                random);
+
+        assertThatThrownBy(policy::validatePolicyKeys)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("retrybox.retry.policies.unknown-type");
     }
 
     @Test
@@ -103,7 +115,7 @@ class RetryPolicyTest {
     }
 
     private static RetryBoxProperties propertiesWithPolicies(
-            Map<JobType, RetryBoxProperties.RetryPolicyOverride> policies) {
+            Map<String, RetryBoxProperties.RetryPolicyOverride> policies) {
         RetryBoxProperties defaults = TestProperties.defaults();
         RetryBoxProperties.Retry retry = defaults.retry();
         return TestProperties.withRetry(new RetryBoxProperties.Retry(

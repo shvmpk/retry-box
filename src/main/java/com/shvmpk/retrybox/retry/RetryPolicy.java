@@ -2,8 +2,12 @@ package com.shvmpk.retrybox.retry;
 
 import com.shvmpk.retrybox.config.RetryBoxProperties;
 import com.shvmpk.retrybox.job.JobType;
+import jakarta.annotation.PostConstruct;
 import java.time.Duration;
+import java.util.Arrays;
+import java.util.Set;
 import java.util.random.RandomGenerator;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -17,6 +21,21 @@ public class RetryPolicy {
         this.random = random;
     }
 
+    @PostConstruct
+    void validatePolicyKeys() {
+        Set<String> knownKeys =
+                Arrays.stream(JobType.values()).map(JobType::policyKey).collect(Collectors.toUnmodifiableSet());
+        if (config.policies() == null) {
+            return;
+        }
+        config.policies().keySet().forEach(key -> {
+            if (!knownKeys.contains(key)) {
+                throw new IllegalStateException(
+                        "retrybox.retry.policies." + key + " does not match a supported job type");
+            }
+        });
+    }
+
     /**
      * Calculates the backoff for the next attempt of a job type. Type-specific overrides are merged
      * over the global retry settings before the exponential formula is applied.
@@ -26,7 +45,7 @@ public class RetryPolicy {
             throw new IllegalArgumentException("Attempt number must be at least 1");
         }
 
-        RetryBoxProperties.RetryPolicyOverride policy = config.policyFor(type);
+        RetryBoxProperties.RetryPolicyOverride policy = config.policyFor(type.policyKey());
         double exponential = policy.initialDelay().toMillis() * Math.pow(policy.multiplier(), attemptNumber - 1);
         double capped = Math.min(exponential, policy.maxDelay().toMillis());
         double jitterRange = policy.jitter();

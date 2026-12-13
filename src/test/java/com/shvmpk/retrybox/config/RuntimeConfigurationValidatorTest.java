@@ -53,7 +53,7 @@ class RuntimeConfigurationValidatorTest {
                 base.jitter(),
                 base.manualRetryBudget(),
                 Map.of(
-                        type,
+                        type.policyKey(),
                         new RetryBoxProperties.RetryPolicyOverride(
                                 initialDelay, maxDelay, base.multiplier(), base.jitter(), maxAttempts)));
         return TestProperties.withRetry(retry);

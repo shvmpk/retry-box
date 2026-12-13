@@ -67,7 +67,7 @@ public class JobService {
         }
 
         int maxAttempts = command.maxAttempts() == null
-                ? properties.retry().policyFor(command.type()).defaultMaxAttempts()
+                ? properties.retry().policyFor(command.type().policyKey()).defaultMaxAttempts()
                 : command.maxAttempts();
         if (maxAttempts < 1 || maxAttempts > properties.retry().maxAllowedAttempts()) {
             throw new IllegalArgumentException(

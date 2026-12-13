@@ -58,7 +58,7 @@ class JobApiIntegrationTest extends PostgresTestSupport {
                 .andExpect(header().string("Location", org.hamcrest.Matchers.matchesPattern("/api/jobs/.+")))
                 .andExpect(jsonPath("$.status").value("PENDING"))
                 .andExpect(jsonPath("$.attemptCount").value(0))
-                .andExpect(jsonPath("$.maxAttempts").value(5))
+                .andExpect(jsonPath("$.maxAttempts").value(8))
                 .andExpect(jsonPath("$.payload.recipient").value("user@example.com"))
                 .andReturn();
 

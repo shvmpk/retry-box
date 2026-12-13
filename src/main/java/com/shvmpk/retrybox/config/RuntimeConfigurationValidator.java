@@ -1,9 +1,7 @@
 package com.shvmpk.retrybox.config;
 
-import com.shvmpk.retrybox.job.JobType;
 import jakarta.annotation.PostConstruct;
 import java.time.Duration;
-import java.util.Locale;
 import org.springframework.stereotype.Component;
 
 /**
@@ -74,9 +72,8 @@ public class RuntimeConfigurationValidator {
     }
 
     private static void validateRetryOverride(
-            JobType type, RetryBoxProperties.RetryPolicyOverride override, RetryBoxProperties.Retry global) {
-        String prefix = "retrybox.retry.policies."
-                + type.name().toLowerCase(Locale.ROOT).replace('_', '-');
+            String policyKey, RetryBoxProperties.RetryPolicyOverride override, RetryBoxProperties.Retry global) {
+        String prefix = "retrybox.retry.policies." + policyKey;
         if (override == null) {
             throw new IllegalStateException(prefix + " must not be null");
         }
@@ -97,7 +94,7 @@ public class RuntimeConfigurationValidator {
             throw new IllegalStateException(
                     prefix + ".default-max-attempts must be between 1 and " + global.maxAllowedAttempts());
         }
-        RetryBoxProperties.RetryPolicyOverride effective = global.policyFor(type);
+        RetryBoxProperties.RetryPolicyOverride effective = global.policyFor(policyKey);
         if (effective.initialDelay().compareTo(effective.maxDelay()) > 0) {
             throw new IllegalStateException(prefix + ".initial-delay must not exceed " + prefix + ".max-delay");
         }
