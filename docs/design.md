@@ -576,6 +576,8 @@ and attempt MDC-style fields; the `prod` profile emits ECS JSON.
 - Concurrency and load tests: 100 simultaneous service submissions, 200 concurrent HTTP submissions
   executed exactly once by a bounded pool, and an explicit handler-instrumented proof that worker
   concurrency never exceeds `retrybox.worker.concurrency`.
+- k6 load scenario (`load/k6/job-load.js`): end-to-end HTTP submissions and terminal polling against
+  the Compose stack, with p95 submission and completion latency thresholds.
 - ArchUnit: dependency directions and cycle freedom.
 
 The suite is self-contained: Testcontainers starts the same PostgreSQL and RabbitMQ images used by

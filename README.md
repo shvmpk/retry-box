@@ -183,6 +183,47 @@ The load-style test logs its elapsed time and jobs-per-second, but asserts corre
 completed exactly once) rather than a wall-clock target so it remains stable on shared CI hosts. The
 same test and the 100-submission burst test provide the Stage 2 load evidence.
 
+GitHub Actions runs `./mvnw verify` on every push to `main` and every pull request, then validates
+the Compose configuration and builds the container image. The workflow is
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml); test reports and the JaCoCo report are
+uploaded as artifacts.
+
+## Load testing with k6
+
+The k6 scenario in [`load/k6/job-load.js`](load/k6/job-load.js) exercises the same HTTP path clients
+use: every iteration submits a job and polls it until it reaches a terminal state, so completion
+latency includes outbox publication, broker delivery, and worker execution.
+
+Start the Compose stack, then run:
+
+```bash
+docker compose up --build -d
+k6 run load/k6/job-load.js
+```
+
+Tune the run with environment variables:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `VUS` | `20` | Concurrent virtual users |
+| `DURATION` | `30s` | Test duration |
+| `BASE_URL` | `http://localhost:8080` | API endpoint |
+| `TENANT` | `k6-load` | Tenant header |
+| `POLL_INTERVAL_MS` | `250` | Delay between status polls |
+| `MAX_POLLS` | `120` | Poll budget before a job is counted as failed |
+| `THINK_TIME_SECONDS` | `0.1` | Pause between iterations |
+
+The run fails if more than 1% of checks or HTTP requests fail, submission p95 exceeds 1 s, or job
+completion p95 exceeds 15 s. Example runs on a local Apple Silicon host against the Compose stack:
+
+| VUs | Jobs completed | Throughput | Submission p95 | Completion p95 |
+| --- | --- | --- | --- | --- |
+| 20 | 1,109 in 30 s | 36.5 jobs/s | 24 ms | 528 ms |
+| 50 | 2,652 in 30 s | 86.8 jobs/s | 25 ms | 531 ms |
+
+These numbers illustrate behavior, not a capacity guarantee; rerun on the deployment host before
+using them for sizing. Remove the stack afterward with `docker compose down -v`.
+
 ## Design documentation
 
 - [`DESIGN_DECISIONS.md`](DESIGN_DECISIONS.md) — architectural decisions and rejected alternatives.
