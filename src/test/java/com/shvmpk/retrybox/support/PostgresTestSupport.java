@@ -8,6 +8,7 @@ import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.TransientDataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -57,9 +58,26 @@ public abstract class PostgresTestSupport {
 
     @BeforeEach
     void resetJobStore() {
-        jdbcClient
-                .sql("TRUNCATE TABLE outbox_events, job_events, job_attempts, jobs RESTART IDENTITY")
-                .update();
+        TransientDataAccessException failure = null;
+        for (int attempt = 0; attempt < 20; attempt++) {
+            try {
+                jdbcClient
+                        .sql("TRUNCATE TABLE outbox_events, job_events, job_attempts, jobs RESTART IDENTITY")
+                        .update();
+                return;
+            } catch (TransientDataAccessException exception) {
+                // Worker-enabled contexts may be claiming or publishing while a test starts. A
+                // deadlock aborts only one transaction, so retry after the in-flight work clears.
+                failure = exception;
+                try {
+                    Thread.sleep(100);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("Interrupted while resetting the job store", interrupted);
+                }
+            }
+        }
+        throw failure;
     }
 
     /**
