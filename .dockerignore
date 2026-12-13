@@ -5,6 +5,7 @@ target/
 .openidea/
 *.iml
 HELP.md
+INTERVIEW_SUMMARY.md
 README.md
 Requirement.md
 DESIGN_DECISIONS.md

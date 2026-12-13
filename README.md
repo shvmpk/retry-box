@@ -1,42 +1,114 @@
 # RetryBox
 
-RetryBox is a reliable background job processing engine built on Java 21, Spring Boot 4, PostgreSQL,
-and RabbitMQ. Jobs are persisted in PostgreSQL, claimed with `FOR UPDATE SKIP LOCKED`, executed by
-lease-fenced workers, and retried with exponential backoff. A transactional outbox hands committed
-work to RabbitMQ so independent worker instances can react immediately without polling the database.
-The service exposes a tenant-scoped HTTP API for submission, inspection, cancellation, and manual
-recovery of dead jobs.
+RetryBox is a background job system built with Java 21 and Spring Boot 4.2. Clients submit jobs over
+HTTP. RetryBox stores them in PostgreSQL, runs them in workers, retries failures, and keeps a full
+history. RabbitMQ is only a wake-up signal; PostgreSQL is the source of truth.
 
-The delivery contract is **at-least-once execution with idempotent handlers**. An attempt may be
-executed again after a worker crash, lease expiry, or ambiguous completion, and RabbitMQ may deliver
-the same notification more than once, so side effects must be keyed by job id.
+**Delivery promise:** RetryBox runs jobs **at least once**. A job may run again after a crash, lease
+timeout, or duplicate message. Handlers must be idempotent, so running the same job twice is safe. Use
+the job id as the idempotency key for emails, payments, webhooks, and other external side effects.
 
-## Quick start
+## Why it matters
 
-Requirements: Java 21, Docker, and the Maven wrapper.
+Applications often need to do work outside the request/response cycle: send a welcome email, generate
+a report, process an upload, or call a third-party API. Doing that work inline makes requests slow.
+Running it in a plain background thread loses it when the process restarts.
 
-Run the whole stack, including one API instance and one worker instance, from the container image:
+RetryBox handles the hard parts:
+
+- **Durable acceptance.** The API commits a job to PostgreSQL before it returns.
+- **Safe retries.** Transient failures retry with exponential backoff and jitter; permanent failures
+  move to `DEAD` for inspection.
+- **No double ownership.** Claiming is atomic, and leases plus claim generations stop two workers
+  from running or committing the same job.
+- **Crash recovery.** If a worker dies, another worker takes over when its lease expires.
+- **Horizontal scaling.** Run many API and worker instances against one database and one broker.
+- **Safe client retries.** `Idempotency-Key` returns the original job instead of creating a duplicate.
+- **Tenant isolation.** Every query is scoped by `X-Tenant-Id`, with a limit on pending work.
+- **Operability.** Metrics, readiness probes, job events, and attempt history are built in.
+
+## Architecture
+
+```text
+                         HTTP                         SQL
+Client ───────────────────────> API ───────────────────────> PostgreSQL
+                                  │                          jobs
+                                  │                          attempts
+                                  │                          events
+                                  │                          outbox
+                                  │                             ^
+                                  │ outbox publisher            │
+                                  v                             │ claim / complete / retry
+                               RabbitMQ ──────> Worker ─────────┘
+                              (ready queue)     (handlers)
+```
+
+1. The API writes the job, its first event, and an outbox row in one PostgreSQL transaction.
+2. The outbox publisher sends the notification to RabbitMQ and marks the row published only after
+   the broker confirms it. If the broker is down, the row stays and is retried later.
+3. A worker claims that exact job with an atomic `FOR UPDATE SKIP LOCKED` update. The claim creates a
+   lease and increments a claim generation.
+4. The handler runs. A heartbeat renews the lease, and the result must match the job id, worker id,
+   claim generation, and `RUNNING` status. A late result from an old worker is rejected as stale.
+5. If the worker crashes, the lease expires. Another worker recovers the job and publishes it again.
+
+```text
+PENDING ──> RUNNING ──> COMPLETED
+              │
+              ├──> RETRY_WAIT ──> PENDING
+              └──> DEAD
+
+PENDING or RETRY_WAIT ──> CANCELLED
+RUNNING ──> CANCELLED (cooperative; the handler is interrupted)
+```
+
+With messaging on (the default), RabbitMQ provides low-latency dispatch. With
+`RETRYBOX_MESSAGING_ENABLED=false`, workers poll PostgreSQL directly. Database polling also gives
+strict priority ordering.
+
+Inside the code:
+
+| Area | Responsibility |
+| --- | --- |
+| `api` | HTTP endpoints, tenant header, idempotency, RFC 9457 errors |
+| `job` | Domain, state machine, application services, repository port |
+| `execution` | Handler contract, worker pool, dispatcher, outcome recording |
+| `retry` / `recovery` | Backoff and promotion, lease heartbeat and expired-lease sweep |
+| `outbox` / `messaging` | Reliable publication, RabbitMQ topology, consumption, metrics |
+| `persistence` | SQL and row mapping |
+| `observability` / `platform` / `config` | Metrics, JSON handling, settings, OpenAPI |
+
+## Run it with Docker
+
+You need Docker. Java 21 is only needed if you run the application with Maven.
+
+### Start the full stack
 
 ```bash
 docker compose up --build -d
+docker compose ps
+curl -fsS http://localhost:8080/actuator/health/readiness
 ```
 
-The API is available at `http://localhost:8080`, Swagger UI at
-`http://localhost:8080/swagger-ui.html`, health probes under `/actuator/health`, and the RabbitMQ
-management UI at `http://localhost:15672` (credentials `retrybox` / `retrybox`).
+This starts four containers:
 
-For local development, run only the infrastructure in containers and the application on the host:
+| Service | Purpose | Address |
+| --- | --- | --- |
+| `api` | HTTP API and outbox publisher | `http://localhost:8080` |
+| `worker` | RabbitMQ consumer and job execution | no HTTP port |
+| `postgres` | Jobs, attempts, events, outbox | `localhost:5432` |
+| `rabbitmq` | Notifications and management UI | `localhost:5672`, UI at `http://localhost:15672` |
+
+Swagger UI is at `http://localhost:8080/swagger-ui.html`. Metrics are at
+`http://localhost:8080/actuator/prometheus`. The RabbitMQ UI uses `retrybox` / `retrybox`.
+
+Follow the logs:
 
 ```bash
-docker compose up -d postgres rabbitmq
-./mvnw spring-boot:run
+docker compose logs -f api worker
 ```
 
-The container mode builds and runs the image tagged `retrybox:local`. The API container runs with
-`RETRYBOX_WORKER_ENABLED=false`; the worker container disables the HTTP server and consumes
-notifications. Both roles run the outbox publisher.
-
-Submit a job:
+### Submit and inspect a job
 
 ```bash
 curl -sS -X POST http://localhost:8080/api/jobs \
@@ -49,183 +121,174 @@ curl -sS -X POST http://localhost:8080/api/jobs \
   }'
 ```
 
-Inspect it:
+Use the returned job id to inspect, cancel, or retry:
 
 ```bash
 curl -sS http://localhost:8080/api/jobs/<job-id> -H 'X-Tenant-Id: tenant-a'
+curl -sS http://localhost:8080/api/jobs/<job-id>/attempts -H 'X-Tenant-Id: tenant-a'
+curl -sS -X POST http://localhost:8080/api/jobs/<job-id>/cancel -H 'X-Tenant-Id: tenant-a'
+curl -sS -X POST http://localhost:8080/api/jobs/<job-id>/retry -H 'X-Tenant-Id: tenant-a'
 ```
 
-## Runtime roles
+The retry endpoint is for jobs that reached `DEAD`.
 
-The same artifact can run as an API instance, a worker instance, or both:
-
-| Role | Configuration | Responsibilities |
-| --- | --- | --- |
-| API | `RETRYBOX_WORKER_ENABLED=false` | HTTP API, admission, outbox publishing |
-| Worker | `RETRYBOX_WORKER_ENABLED=true` with `SPRING_MAIN_WEB_APPLICATION_TYPE=none` | RabbitMQ consumption, job execution, lease recovery, retry promotion, outbox publishing |
-| All-in-one (default) | no overrides | Both sets of responsibilities |
+### Stop and clean up
 
 ```bash
-# API-only instance
-RETRYBOX_WORKER_ENABLED=false ./mvnw spring-boot:run
+# Stop the containers but keep the database and broker data.
+docker compose down
 
-# Worker-only instance without an HTTP server
-SPRING_MAIN_WEB_APPLICATION_TYPE=none ./mvnw spring-boot:run
+# Stop and remove the containers, volumes, and all data.
+# The next start begins with an empty database.
+docker compose down -v
 ```
 
-Every role runs the outbox publisher while messaging is enabled: an API-only instance must publish
-jobs it accepts, and a worker must publish notifications produced by retry promotion and lease
-recovery. PostgreSQL remains the system of record in every role; RabbitMQ is only a transport.
+Use plain `down` to keep data for the next session. Use `down -v` after a demo or before a clean test
+run.
 
-## Messaging
+### Run the application locally
 
-Messaging is enabled by default. The topology is deliberately small:
+Start only the infrastructure, then run the app on the host:
 
-- durable direct exchange `retrybox.jobs` with routing key `job.ready`
-- durable quorum queue `retrybox.jobs.ready`, consumed with manual settlement and bounded credits
-- durable quorum dead-letter exchange `retrybox.jobs.dlx` and queue `retrybox.jobs.dead`
+```bash
+docker compose up -d postgres rabbitmq
+./mvnw spring-boot:run
 
-Consumers acknowledge a notification only after the attempt outcome is recorded in PostgreSQL. If
-another worker already owns or completed the job, the notification is treated as a duplicate and
-acknowledged without a second attempt. Malformed notifications and notifications for unknown jobs are
-discarded to the dead-letter queue.
+# When finished
+docker compose down -v
+```
 
-Transport failures (for example, the database being briefly unavailable) use broker-side delayed
-redelivery rather than a tight requeue loop. After the configured delivery budget the message is
-discarded to the dead-letter queue; lease recovery remains the final safety net. A failed job
-execution is not a transport failure: the attempt and next job state are committed first, and the
-notification is acknowledged normally. The PostgreSQL-backed retry scheduler is still the only
-application-level retry scheduler.
+The application runs at `http://localhost:8080` and uses the containers for PostgreSQL and RabbitMQ.
+
+### Run as separate API and worker roles
+
+The same artifact can be an API, a worker, or both:
+
+| Role | Configuration | What it does |
+| --- | --- | --- |
+| API only | `RETRYBOX_WORKER_ENABLED=false` | HTTP, admission, outbox publishing |
+| Worker only | `RETRYBOX_WORKER_ENABLED=true` and `SPRING_MAIN_WEB_APPLICATION_TYPE=none` | Consumption, execution, recovery, retry promotion, outbox publishing |
+| All-in-one | no overrides | Everything |
+
+```bash
+RETRYBOX_WORKER_ENABLED=false ./mvnw spring-boot:run
+
+RETRYBOX_WORKER_ENABLED=true \
+SPRING_MAIN_WEB_APPLICATION_TYPE=none \
+./mvnw spring-boot:run
+```
+
+## Failure behavior
+
+| Situation | What RetryBox does |
+| --- | --- |
+| Broker is unavailable | Keeps outbox rows pending and retries; accepted jobs are not lost |
+| Worker crashes mid-job | The lease expires and another worker recovers the job |
+| Handler throws a transient error | Records the attempt, moves to `RETRY_WAIT`, and promotes it when due |
+| Handler throws a permanent error | Records the attempt and moves the job to `DEAD` |
+| Duplicate notification arrives | The atomic claim fails, so no second attempt starts |
+| Malformed or unknown notification | Discarded to the broker dead-letter queue |
+| Worker loses its lease | Interrupted; a late result is fenced out and recorded as stale |
+| Database is unavailable | The API returns an error; retries and recovery resume when it returns |
+
+The broker dead-letter queue (`retrybox.jobs.dead`) is separate from application-level `DEAD` jobs in
+PostgreSQL. The first holds undeliverable notifications; the second holds jobs that failed for good.
 
 ## Priority and ordering
 
-Every job carries a priority (0–1000, lower runs first). With messaging disabled, the database claim
-query orders by priority, then due time, then creation time. With messaging enabled, notifications
-are delivered through one FIFO ready queue, so priority metadata does not reorder broker deliveries.
-This is a deliberate trade-off: strict priority bands can starve lower-priority work, and the Stage 2
-topology favors predictable, fair FIFO delivery. Deployments that require strict priority ordering
-should run workers in database-polling mode (`RETRYBOX_MESSAGING_ENABLED=false`). Multiple worker
-threads mean execution order is not guaranteed even for equal priorities in either mode. See
-[`docs/design.md`](docs/design.md#61-priority-and-ordering) for the full rationale.
-
-## Observability and operations
-
-Prometheus metrics are exposed at `/actuator/prometheus`. Prometheus renders Micrometer names with
-underscores; the table uses the scrape names. The most useful operational signals are:
-
-| Metric | Meaning |
-| --- | --- |
-| `retrybox_outbox_pending` | Committed notifications not yet accepted by RabbitMQ |
-| `retrybox_messaging_queue_depth{queue="retrybox.jobs.ready"}` | Work waiting for consumers |
-| `retrybox_messaging_queue_depth{queue="retrybox.jobs.dead"}` | Notifications rejected by consumers |
-| `retrybox_jobs_oldest_pending_age_seconds` | Age of the oldest job waiting to run |
-| `retrybox_jobs_inventory{status="RUNNING"}` | Executions currently holding a lease |
-
-Queue depth is read from the broker's AMQP management extension at scrape time; the outbox gauge is
-read from PostgreSQL. If a dependency is unavailable, the affected gauge reports `NaN` rather than
-failing the scrape. The operational runbook covering broker restarts, worker loss, dead-letter
-recovery, and outbox retention lives in
-[`docs/design.md`](docs/design.md#20-operational-notes).
+Every job has a priority from 0 to 1000, where a lower number runs first. Database-polling mode orders
+claims by priority, due time, and creation time. Messaging mode uses one FIFO ready queue, so priority
+does not reorder broker deliveries. This is a deliberate trade-off: it is fair and avoids starving
+low-priority work. Use `RETRYBOX_MESSAGING_ENABLED=false` if you need strict priority order. Multiple
+worker threads mean execution order is never guaranteed.
 
 ## Configuration
 
-Every runtime setting has an environment variable override. The most important ones:
+Every setting can be overridden with an environment variable. The most important ones:
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `RETRYBOX_DB_URL` | `jdbc:postgresql://localhost:5432/retrybox` | JDBC URL |
+| `RETRYBOX_DB_URL` | `jdbc:postgresql://localhost:5432/retrybox` | PostgreSQL JDBC URL |
 | `RETRYBOX_DB_USER` / `RETRYBOX_DB_PASSWORD` | `retrybox` | Database credentials |
-| `RETRYBOX_RABBIT_HOST` / `RETRYBOX_RABBIT_PORT` | `localhost` / `5672` | RabbitMQ AMQP endpoint |
+| `RETRYBOX_RABBIT_HOST` / `RETRYBOX_RABBIT_PORT` | `localhost` / `5672` | RabbitMQ endpoint |
 | `RETRYBOX_RABBIT_USER` / `RETRYBOX_RABBIT_PASSWORD` | `retrybox` | RabbitMQ credentials |
-| `RETRYBOX_MESSAGING_ENABLED` | `true` | Outbox publishing and RabbitMQ consumption |
-| `RETRYBOX_MESSAGING_PREFETCH` | `16` | Initial consumer credits per consumer |
-| `RETRYBOX_WORKER_ENABLED` | `true` | Run the claiming/execution runtime |
-| `RETRYBOX_WORKER_CONCURRENCY` | `4` | Concurrent handler executions |
-| `RETRYBOX_WORKER_QUEUE_CAPACITY` | `4` | Additional claimed jobs waiting for a worker; `0` uses direct handoff |
+| `RETRYBOX_MESSAGING_ENABLED` | `true` | RabbitMQ publishing and consumption |
+| `RETRYBOX_WORKER_ENABLED` | `true` | Job claiming and execution |
+| `RETRYBOX_WORKER_CONCURRENCY` | `4` | Handlers that can run at once |
+| `RETRYBOX_WORKER_QUEUE_CAPACITY` | `4` | Extra claimed jobs waiting for a thread; `0` is direct handoff |
 | `RETRYBOX_HTTP_PORT` | `8080` | HTTP port |
 
-The AMQP 1.0 client reads `spring.amqp.rabbitmq.*`; the older `spring.rabbitmq.*` keys are not used.
-Timing relationships are enforced at startup: the heartbeat interval must be shorter than the lease
-duration, the poll interval must be shorter than the lease, the publisher lease must exceed the
-publish-confirm timeout, and retry delays must be ordered. See
-`src/main/resources/application.yml` for the complete set.
+The AMQP 1.0 client uses `spring.amqp.rabbitmq.*` internally, not the older `spring.rabbitmq.*` keys.
+Startup rejects unsafe timing combinations, such as a heartbeat longer than the lease. See
+`src/main/resources/application.yml` for the complete list.
 
-Retry policy is global by default and can be overridden per job type under
-`retrybox.retry.policies`. Each entry may set `initial-delay`, `max-delay`, `multiplier`, `jitter`,
-and `default-max-attempts`; omitted fields inherit the global values. `default-max-attempts` applies
-when a submission does not specify `maxAttempts`. The defaults in `application.yml` use a longer
-budget for `EMAIL_NOTIFICATION` (8 attempts, 5 s initial delay), a shorter one for
-`REPORT_GENERATION` (3 attempts, 30 s initial delay), and a middle one for `FILE_PROCESSING`
-(5 attempts, 10 s initial delay).
+Retry policy is global by default and can be overridden per job type under `retrybox.retry.policies`.
+Each policy can set `initial-delay`, `max-delay`, `multiplier`, `jitter`, and `default-max-attempts`.
+Omitted fields inherit the global values. The defaults use a longer budget for emails, a shorter one
+for reports, and a middle one for file processing.
 
-With messaging disabled, workers fall back to the Stage 1 database polling loop and no outbox
-publisher or RabbitMQ listener is created. This mode is used by tests that do not start a broker.
-
-Run with the `prod` profile to disable Swagger UI and switch console logging to ECS JSON:
+Run with the `prod` profile to disable Swagger UI and write ECS JSON logs:
 
 ```bash
 SPRING_PROFILES_ACTIVE=prod ./mvnw spring-boot:run
 ```
 
-## Quality gates
+## Observability
+
+Prometheus metrics are at `/actuator/prometheus`. The most useful signals are:
+
+- `retrybox_outbox_pending`: committed notifications not yet accepted by RabbitMQ.
+- `retrybox_messaging_queue_depth{queue="retrybox.jobs.ready"}`: work waiting for consumers.
+- `retrybox_jobs_oldest_pending_age_seconds`: age of the oldest job waiting to run.
+- `retrybox_jobs_inventory{status="RUNNING"}`: jobs currently holding a lease.
+
+If a dependency is down, the affected gauge reports `NaN` instead of failing the scrape. The runbook
+for broker restarts, worker loss, and dead-letter recovery is in
+[`docs/design.md`](docs/design.md#20-operational-notes).
+
+## Tests, CI, and load testing
 
 ```bash
 ./mvnw verify
 ```
 
-`verify` runs unit tests, PostgreSQL- and RabbitMQ-backed integration tests through Testcontainers
-(`postgres:19-alpine3.25` and `rabbitmq:4.4.1-management-alpine`), multi-worker messaging coverage,
-broker restart, worker-loss and graceful-shutdown recovery, database outage recovery, process restart,
-a 200-job concurrent load burst, ArchUnit boundary rules, JaCoCo reporting, and a Spotless format
-check. Apply formatting with `./mvnw spotless:apply`.
+This runs unit tests, PostgreSQL- and RabbitMQ-backed integration tests through Testcontainers,
+multi-worker tests, broker restart and worker-loss recovery, graceful shutdown, database outage
+recovery, process restart, a 200-job burst, ArchUnit rules, JaCoCo, and Spotless. Testcontainers needs
+Docker. Format the code with `./mvnw spotless:apply`.
 
-The load-style test logs its elapsed time and jobs-per-second, but asserts correctness (all jobs
-completed exactly once) rather than a wall-clock target so it remains stable on shared CI hosts. The
-same test and the 100-submission burst test provide the Stage 2 load evidence.
+GitHub Actions runs `./mvnw verify` on every push to `main` and every pull request, then validates the
+Compose file and builds the image. See [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
 
-GitHub Actions runs `./mvnw verify` on every push to `main` and every pull request, then validates
-the Compose configuration and builds the container image. The workflow is
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml); test reports and the JaCoCo report are
-uploaded as artifacts.
+### k6 load test
 
-## Load testing with k6
-
-The k6 scenario in [`load/k6/job-load.js`](load/k6/job-load.js) exercises the same HTTP path clients
-use: every iteration submits a job and polls it until it reaches a terminal state, so completion
-latency includes outbox publication, broker delivery, and worker execution.
-
-Start the Compose stack, then run:
+The k6 scenario in [`load/k6/job-load.js`](load/k6/job-load.js) submits jobs and polls until they
+finish, using the same HTTP path as a real client.
 
 ```bash
 docker compose up --build -d
 k6 run load/k6/job-load.js
+
+VUS=50 DURATION=30s k6 run load/k6/job-load.js
+
+docker compose down -v
 ```
 
-Tune the run with environment variables:
+Set `VUS`, `DURATION`, `BASE_URL`, or `TENANT` to change the run. The scenario fails if more than 1%
+of checks fail, submission p95 exceeds 1 second, or completion p95 exceeds 15 seconds.
 
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `VUS` | `20` | Concurrent virtual users |
-| `DURATION` | `30s` | Test duration |
-| `BASE_URL` | `http://localhost:8080` | API endpoint |
-| `TENANT` | `k6-load` | Tenant header |
-| `POLL_INTERVAL_MS` | `250` | Delay between status polls |
-| `MAX_POLLS` | `120` | Poll budget before a job is counted as failed |
-| `THINK_TIME_SECONDS` | `0.1` | Pause between iterations |
-
-The run fails if more than 1% of checks or HTTP requests fail, submission p95 exceeds 1 s, or job
-completion p95 exceeds 15 s. Example runs on a local Apple Silicon host against the Compose stack:
+Example runs on a local Apple Silicon host:
 
 | VUs | Jobs completed | Throughput | Submission p95 | Completion p95 |
 | --- | --- | --- | --- | --- |
 | 20 | 1,109 in 30 s | 36.5 jobs/s | 24 ms | 528 ms |
 | 50 | 2,652 in 30 s | 86.8 jobs/s | 25 ms | 531 ms |
 
-These numbers illustrate behavior, not a capacity guarantee; rerun on the deployment host before
-using them for sizing. Remove the stack afterward with `docker compose down -v`.
+These numbers show behavior, not a capacity guarantee.
 
-## Design documentation
+## Documentation
 
-- [`DESIGN_DECISIONS.md`](DESIGN_DECISIONS.md) — architectural decisions and rejected alternatives.
-- [`docs/design.md`](docs/design.md) — lifecycle, schema, outbox, messaging, claiming, leases, API,
-  and failure behavior.
+- [`DESIGN_DECISIONS.md`](DESIGN_DECISIONS.md) — decisions, trade-offs, and rejected alternatives in
+  plain English.
+- [`docs/design.md`](docs/design.md) — the full design, schema, lifecycle, failure behavior, and
+  operational runbook.
