@@ -26,6 +26,8 @@ RetryBox handles the hard parts:
 - **Safe client retries.** `Idempotency-Key` returns the original job instead of creating a duplicate.
 - **Tenant isolation.** Every query is scoped by `X-Tenant-Id`, with a limit on pending work.
 - **Operability.** Metrics, readiness probes, job events, and attempt history are built in.
+- **Operator dashboard.** A React console shows tenant inventory, backlog age, hourly activity,
+  recent jobs, and full lifecycle detail with submit, cancel, and retry actions.
 
 ## Architecture
 
@@ -90,10 +92,11 @@ docker compose ps
 curl -fsS http://localhost:8080/actuator/health/readiness
 ```
 
-This starts four containers:
+This starts five containers:
 
 | Service | Purpose | Address |
 | --- | --- | --- |
+| `dashboard` | Operator web console (nginx + React) | `http://localhost:3000` |
 | `api` | HTTP API and outbox publisher | `http://localhost:8080` |
 | `worker` | RabbitMQ consumer and job execution | no HTTP port |
 | `postgres` | Jobs, attempts, events, outbox | `localhost:5432` |
@@ -101,6 +104,7 @@ This starts four containers:
 
 Swagger UI is at `http://localhost:8080/swagger-ui.html`. Metrics are at
 `http://localhost:8080/actuator/prometheus`. The RabbitMQ UI uses `retrybox` / `retrybox`.
+The dashboard at `http://localhost:3000` proxies those same paths to the API.
 
 Follow the logs:
 
@@ -132,6 +136,24 @@ curl -sS -X POST http://localhost:8080/api/jobs/<job-id>/retry -H 'X-Tenant-Id: 
 
 The retry endpoint is for jobs that reached `DEAD`.
 
+### Open the dashboard
+
+The operator console is at `http://localhost:3000`. It is scoped to the tenant chosen in the top
+bar, which is stored in local storage and sent as `X-Tenant-Id`:
+
+- **Overview** — job counts by status, the age of the oldest due pending job, average attempt
+  duration, retry rate, hourly activity, recent jobs, and readiness.
+- **Jobs** — filter by status and type, page through results, submit a job, or cancel and retry
+  from row actions. Filters and pagination live in the URL.
+- **Job detail** — lifecycle timestamps, inert payload JSON, attempt history, event timeline,
+  cancellation requests, and dead-job retries. Active jobs poll automatically.
+- **Settings** — tenant, refresh cadence, theme, a connection check, and links to Swagger UI,
+  metrics, and RabbitMQ management.
+
+The dashboard is internal-only and has no authentication in v1. `X-Tenant-Id` is an API boundary,
+not authorization, so run it on a trusted network. Dashboard reads use the read-only
+`/api/dashboard/summary` and `/api/dashboard/activity` endpoints.
+
 ### Stop and clean up
 
 ```bash
@@ -159,6 +181,17 @@ docker compose down -v
 ```
 
 The application runs at `http://localhost:8080` and uses the containers for PostgreSQL and RabbitMQ.
+
+To work on the dashboard, keep the API running and start the Vite dev server:
+
+```bash
+cd web
+npm ci
+npm run dev
+```
+
+Vite serves the console at `http://localhost:5173` and proxies `/api` and `/actuator` to
+`localhost:8080`. See [`web/README.md`](web/README.md) for the frontend stack and scripts.
 
 ### Run as separate API and worker roles
 
@@ -257,8 +290,20 @@ multi-worker tests, broker restart and worker-loss recovery, graceful shutdown, 
 recovery, process restart, a 200-job burst, ArchUnit rules, JaCoCo, and Spotless. Testcontainers needs
 Docker. Format the code with `./mvnw spotless:apply`.
 
-GitHub Actions runs `./mvnw verify` on every push to `main` and every pull request, then validates the
-Compose file and builds the image. See [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
+GitHub Actions runs `./mvnw verify` on every push to `main` and every pull request, lints and tests
+the dashboard, then validates the Compose file and builds both images. See
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml).
+
+The dashboard has its own gates:
+
+```bash
+cd web
+npm ci
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
 
 ### k6 load test
 

@@ -68,6 +68,9 @@ ArchUnit enforces that the `job` core does not depend on adapters, that `job.dom
 of `job.application` and the repository port, that `api` does not reach into persistence or execution
 internals, and that module slices are cycle-free.
 
+The operator console in `web/` is a separate React SPA. It consumes only the tenant-scoped HTTP API
+and is deployed as a static nginx container, so it adds no server-side state or CORS surface.
+
 ## 4. Domain model
 
 ### 4.1 Job states
@@ -442,6 +445,8 @@ All endpoints require `X-Tenant-Id`. The header is validated and every query is 
 | `POST` | `/api/jobs/{id}/retry` | `202` dead job returned to `PENDING` |
 | `GET` | `/api/jobs/{id}/attempts` | Attempt history |
 | `GET` | `/api/jobs/{id}/events` | Lifecycle events |
+| `GET` | `/api/dashboard/summary` | Tenant status counts, backlog age, windowed metrics, limits |
+| `GET` | `/api/dashboard/activity?hours=1..168` | Zero-filled hourly lifecycle buckets |
 
 Submission body:
 
@@ -595,9 +600,12 @@ disable the worker runtime.
 
 - Run at least one API role and one worker role when messaging is enabled. Scaling workers only
   requires starting more instances against the same database and broker.
-- `compose.yaml` defines `postgres`, `rabbitmq`, `api`, and `worker`. The API and worker share the
-  image built from `Dockerfile`; the API sets `RETRYBOX_WORKER_ENABLED=false`, and the worker starts
-  with `spring.main.web-application-type=none`.
+- `compose.yaml` defines `postgres`, `rabbitmq`, `api`, `worker`, and `dashboard`. The API and worker
+  share the image built from `Dockerfile`; the API sets `RETRYBOX_WORKER_ENABLED=false`, and the
+  worker starts with `spring.main.web-application-type=none`.
+- The `dashboard` container builds the SPA in `web/` and serves it with nginx on port 3000. nginx
+  proxies `/api`, `/actuator`, and the Swagger paths to `api:8080`, so the browser sees one origin.
+  The console is read-mostly and has no authentication in v1; keep it on a trusted network.
 - A worker instance that cannot reach RabbitMQ cannot receive notifications, but it can still
   recover expired leases and promote retries on its recovery schedule; those events are published
   when connectivity returns.

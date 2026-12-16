@@ -13,6 +13,7 @@ import com.shvmpk.retrybox.job.domain.JobEventType;
 import com.shvmpk.retrybox.job.domain.JobStatus;
 import com.shvmpk.retrybox.job.domain.JobType;
 import com.shvmpk.retrybox.platform.JsonCodec;
+import com.shvmpk.retrybox.platform.TenantId;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
@@ -26,7 +27,7 @@ import tools.jackson.databind.JsonNode;
 @Service
 public class JobService {
 
-    private static final int SUPPORTED_PAYLOAD_SCHEMA_VERSION = 1;
+    public static final int SUPPORTED_PAYLOAD_SCHEMA_VERSION = 1;
 
     private final JobRepository repository;
     private final RetryBoxProperties properties;
@@ -48,7 +49,7 @@ public class JobService {
     }
 
     public JobSubmissionResult submit(JobSubmissionCommand command) {
-        String tenantId = requireTenant(command.tenantId());
+        String tenantId = TenantId.require(command.tenantId());
         if (command.type() == null) {
             throw new IllegalArgumentException("Job type is required");
         }
@@ -172,7 +173,7 @@ public class JobService {
     @Transactional(readOnly = true)
     public Job get(String tenantId, UUID jobId) {
         return repository
-                .findByIdAndTenant(jobId, requireTenant(tenantId))
+                .findByIdAndTenant(jobId, TenantId.require(tenantId))
                 .orElseThrow(() -> new JobNotFoundException(jobId));
     }
 
@@ -185,11 +186,11 @@ public class JobService {
         if (size < 1 || size > maxPageSize) {
             throw new IllegalArgumentException("Page size must be between 1 and " + maxPageSize);
         }
-        return repository.findPage(new JobFilter(requireTenant(tenantId), status, type, page, size));
+        return repository.findPage(new JobFilter(TenantId.require(tenantId), status, type, page, size));
     }
 
     public Job cancel(String tenantId, UUID jobId) {
-        String tenant = requireTenant(tenantId);
+        String tenant = TenantId.require(tenantId);
         Instant now = clock.instant();
         Job job = get(tenant, jobId);
 
@@ -212,7 +213,7 @@ public class JobService {
     }
 
     public Job retry(String tenantId, UUID jobId) {
-        String tenant = requireTenant(tenantId);
+        String tenant = TenantId.require(tenantId);
         Job job = get(tenant, jobId);
         if (job.status() != JobStatus.DEAD) {
             throw new InvalidJobStateException(
@@ -258,17 +259,6 @@ public class JobService {
         }
         throw new InvalidJobStateException("Job " + jobId + " changed state to " + current.status()
                 + " while the cancellation request was being processed");
-    }
-
-    private static String requireTenant(String tenantId) {
-        if (tenantId == null || tenantId.isBlank()) {
-            throw new IllegalArgumentException("Tenant id is required");
-        }
-        String normalized = tenantId.trim();
-        if (!normalized.matches("[A-Za-z0-9_-]{1,64}")) {
-            throw new IllegalArgumentException("Tenant id must contain only letters, digits, hyphens, and underscores");
-        }
-        return normalized;
     }
 
     private static String normalizeIdempotencyKey(String idempotencyKey) {

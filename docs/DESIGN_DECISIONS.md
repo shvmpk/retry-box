@@ -318,3 +318,33 @@ idle capacity, and still needs an aging rule to prevent starvation. A scheduler 
 low-priority notifications, because it adds a second scheduling authority beside the PostgreSQL
 retry scheduler and complicates recovery. Client-side reordering, because RabbitMQ delivers from a
 queue in FIFO order and buffering acknowledged work would weaken backpressure.
+
+## ADR-018: Read-only dashboard reads behind a separate web container
+
+**Status:** accepted.
+
+**Decision.** The operator console is a React single-page application in `web/`, built with Vite and
+shadcn/ui on a neutral palette. It talks only to the existing tenant-scoped HTTP API. Two read-only
+endpoints back its overview screen: `GET /api/dashboard/summary` (status counts, due-backlog age,
+windowed lifecycle counts, and server limits) and `GET /api/dashboard/activity?hours=1..168`
+(zero-filled hourly buckets). The SPA is served by nginx in Compose, which also proxies API paths to
+`api:8080`, so the browser has one origin. There are no dashboard write endpoints; the console
+reuses the existing job endpoints for submit, cancel, and retry.
+
+**Why.** Operators need one place to see backlog health and job history without assembling curl
+commands. A separate static container keeps the API image and CORS model unchanged. The read model
+lives in the existing repository layer, so tenant scoping and indexes stay in one codebase.
+
+**Trade-offs.** The dashboard is another deployment artifact and needs its own lint, type, and test
+gates. It polls on an interval rather than holding an SSE or WebSocket connection; this keeps the
+API stateless and is sufficient for an internal console. The activity query scans the event time
+range, so `V3` adds indexes for the tenant/status and event-time access paths.
+
+**Security.** V1 has no authentication and is intended for trusted internal networks.
+`X-Tenant-Id` remains a routing and isolation boundary, not authorization. Payloads are rendered as
+inert JSON and never evaluated.
+
+**Rejected.** Server-rendered pages, because the project has no template stack and the console is
+client-interactive. Adding CORS so the SPA could call the API cross-origin, because same-origin
+nginx proxying needs no relaxation. A mutation-specific dashboard API, because the job endpoints
+already expose the required commands with idempotency and state validation.
