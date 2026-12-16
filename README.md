@@ -153,10 +153,12 @@ bar, which is stored in local storage and sent as `X-Tenant-Id`:
   metrics, and RabbitMQ management.
 
 The dashboard is internal-only and has no authentication in v1. `X-Tenant-Id` is an API boundary,
-not authorization, so run it on a trusted network. Dashboard reads use the read-only
-`/api/dashboard/summary` and `/api/dashboard/activity` endpoints. The job detail stream uses
-`GET /api/jobs/{id}/stream` over same-origin nginx; because `EventSource` cannot send custom
-headers, it passes the tenant as a validated `tenantId` query parameter.
+not authorization, so run it on a trusted network. For a screenshot-by-screenshot walkthrough of
+every page, dialog, and control, see [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md).
+
+Dashboard reads use the read-only `/api/dashboard/summary` and `/api/dashboard/activity` endpoints.
+The job detail stream uses `GET /api/jobs/{id}/stream` over same-origin nginx; because `EventSource`
+cannot send custom headers, it passes the tenant as a validated `tenantId` query parameter.
 
 ### Stop and clean up
 
@@ -337,6 +339,8 @@ These numbers show behavior, not a capacity guarantee.
 
 ## Documentation
 
+- [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) — illustrated walkthrough of every dashboard page,
+  dialog, control, status, and error state, with real screenshots in `docs/images/`.
 - [`docs/DESIGN_DECISIONS.md`](docs/DESIGN_DECISIONS.md) — decisions, trade-offs, and rejected
   alternatives in plain English.
 - [`docs/design.md`](docs/design.md) — the full design, schema, lifecycle, failure behavior, and

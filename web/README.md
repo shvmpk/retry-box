@@ -1,8 +1,10 @@
 # RetryBox dashboard
 
 Internal operations console for RetryBox. It is a read-only view of tenant job inventory plus the
-existing operator actions: submit, cancel, and retry. The same Vite build is served by nginx in
-Compose and proxies `/api`, `/actuator`, `/swagger-ui`, and `/v3/api-docs` to the API service.
+existing operator actions: submit, cancel, and retry. For a screenshot-by-screenshot walkthrough of
+every page, dialog, and control, see [`docs/USER_GUIDE.md`](../docs/USER_GUIDE.md). The same Vite
+build is served by nginx in Compose and proxies `/api`, `/actuator`, `/swagger-ui`, and
+`/v3/api-docs` to the API service.
 
 ## Stack
 
