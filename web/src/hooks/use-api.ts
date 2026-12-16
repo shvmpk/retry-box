@@ -1,5 +1,6 @@
 import { useMemo } from "react"
 
+import { useJobEventStream } from "@/hooks/use-job-event-stream"
 import { usePolledResource } from "@/hooks/use-polled-resource"
 import { checkReadiness, createApiClient } from "@/lib/api"
 import { useAppStore } from "@/stores/app-store"
@@ -50,7 +51,11 @@ export function useJobs(filter: JobFilter) {
   )
 }
 
-export function useJob(id: string | undefined) {
+/**
+ * Loads one job. When `live` is true the page is receiving SSE updates, so scheduled polling is
+ * paused and stream events drive the refreshes instead.
+ */
+export function useJob(id: string | undefined, live = false) {
   const api = useApiClient()
   const autoRefresh = useAppStore((state) => state.autoRefresh)
   return usePolledResource(
@@ -63,14 +68,22 @@ export function useJob(id: string | undefined) {
     [api, id],
     {
       enabled: Boolean(id),
-      intervalMs: autoRefresh ? 3000 : 0,
+      intervalMs: autoRefresh && !live ? 3000 : 0,
       pollWhile: (job) => !job || ACTIVE_STATUSES.has(job.status),
     },
   )
 }
 
+export function useJobStream(id: string | undefined, enabled: boolean) {
+  const api = useApiClient()
+  const autoRefresh = useAppStore((state) => state.autoRefresh)
+  const streamUrl = id && enabled && autoRefresh ? api.jobStreamUrl(id) : null
+  return useJobEventStream(streamUrl)
+}
+
 export function useJobAttempts(id: string | undefined, enabled: boolean, pollMs = 5000) {
   const api = useApiClient()
+  const autoRefresh = useAppStore((state) => state.autoRefresh)
   return usePolledResource(
     (signal) => {
       if (!id) {
@@ -79,12 +92,13 @@ export function useJobAttempts(id: string | undefined, enabled: boolean, pollMs 
       return api.getAttempts(id, signal)
     },
     [api, id],
-    { enabled: Boolean(id) && enabled, intervalMs: pollMs },
+    { enabled: Boolean(id) && enabled, intervalMs: autoRefresh ? pollMs : 0 },
   )
 }
 
 export function useJobEvents(id: string | undefined, enabled: boolean, pollMs = 5000) {
   const api = useApiClient()
+  const autoRefresh = useAppStore((state) => state.autoRefresh)
   return usePolledResource(
     (signal) => {
       if (!id) {
@@ -93,7 +107,7 @@ export function useJobEvents(id: string | undefined, enabled: boolean, pollMs = 
       return api.getEvents(id, signal)
     },
     [api, id],
-    { enabled: Boolean(id) && enabled, intervalMs: pollMs },
+    { enabled: Boolean(id) && enabled, intervalMs: autoRefresh ? pollMs : 0 },
   )
 }
 

@@ -7,7 +7,7 @@ import {
   RotateCcwIcon,
   SearchXIcon,
 } from "lucide-react"
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Link, useParams } from "react-router-dom"
 
 import { CopyButton } from "@/components/common/copy-button"
@@ -19,6 +19,7 @@ import { TimeAgo } from "@/components/common/time-ago"
 import { AttemptOutcomeBadge } from "@/components/jobs/attempt-outcome-badge"
 import { JobActionDialog, type JobQuickAction } from "@/components/jobs/job-action-dialog"
 import { JobStatusBadge } from "@/components/jobs/job-status-badge"
+import { JobStreamIndicator } from "@/components/jobs/job-stream-indicator"
 import { JobTimeline } from "@/components/jobs/job-timeline"
 import { JobTypeLabel } from "@/components/jobs/job-type-label"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -42,7 +43,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { useJob, useJobAttempts, useJobEvents } from "@/hooks/use-api"
+import { useJob, useJobAttempts, useJobEvents, useJobStream } from "@/hooks/use-api"
 import { ApiError } from "@/lib/api"
 import { formatBytes, formatDateTime, shortId } from "@/lib/format"
 import { formatJson, payloadByteSize } from "@/lib/job-payload"
@@ -51,17 +52,40 @@ import type { Job } from "@/types/api"
 
 export function JobDetailPage() {
   const { id } = useParams<{ id: string }>()
-  const jobResource = useJob(id)
+  const stream = useJobStream(id, Boolean(id))
+  const streamLive = stream.status === "live"
+  const jobResource = useJob(id, streamLive)
   const job = jobResource.data
   const isActive = job ? ACTIVE_STATUSES.has(job.status) : false
-  const attempts = useJobAttempts(id, Boolean(job), isActive ? 5000 : 0)
-  const events = useJobEvents(id, Boolean(job), isActive ? 5000 : 0)
+  const attempts = useJobAttempts(id, Boolean(job), isActive && !streamLive ? 5000 : 0)
+  const events = useJobEvents(id, Boolean(job), isActive && !streamLive ? 5000 : 0)
   const [pendingAction, setPendingAction] = useState<JobQuickAction | null>(null)
 
+  const { refresh: refreshJob } = jobResource
+  const { refresh: refreshAttempts } = attempts
+  const { refresh: refreshEvents } = events
+  const hasJobRef = useRef(false)
+  useEffect(() => {
+    hasJobRef.current = Boolean(job)
+  }, [job])
+
+  // The stream only pushes change notifications, so refetch authoritative resources on every
+  // connect/reconnect and after debounced bursts of lifecycle events.
+  useEffect(() => {
+    if (stream.revision === 0) {
+      return
+    }
+    void refreshJob()
+    if (hasJobRef.current) {
+      void refreshAttempts()
+      void refreshEvents()
+    }
+  }, [stream.revision, refreshJob, refreshAttempts, refreshEvents])
+
   const refreshAll = () => {
-    void jobResource.refresh()
-    void attempts.refresh()
-    void events.refresh()
+    void refreshJob()
+    void refreshAttempts()
+    void refreshEvents()
   }
 
   const notFound = jobResource.error instanceof ApiError && jobResource.error.status === 404
@@ -108,6 +132,7 @@ export function JobDetailPage() {
             description={
               <div className="flex flex-wrap items-center gap-2">
                 <JobStatusBadge status={job.status} />
+                <JobStreamIndicator status={stream.status} />
                 <JobTypeLabel type={job.type} className="text-sm" />
                 <span className="font-mono text-xs text-muted-foreground">
                   schema v{job.payloadSchemaVersion}
@@ -152,7 +177,7 @@ export function JobDetailPage() {
               <AlertTitle>Cancellation requested</AlertTitle>
               <AlertDescription>
                 The worker was asked to stop at its next heartbeat. The job may still complete first.
-                This page keeps polling while the job is active.
+                This page updates while the job is active.
               </AlertDescription>
             </Alert>
           ) : null}

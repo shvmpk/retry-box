@@ -154,6 +154,12 @@ CREATE INDEX ix_outbox_dispatch
 `ix_outbox_dispatch` is partial so published history does not slow down the dispatcher. The aggregate
 index supports inspection of the notification trail for a job.
 
+`V3__add_dashboard_indexes.sql` adds tenant/status, event-time, and attempt-finish indexes for the
+dashboard queries. `V4__notify_job_changes.sql` adds an `AFTER INSERT` trigger on `job_events` that
+calls `pg_notify('retrybox_job_events', ...)` with the event id, tenant id, job id, event type,
+previous/new state, and timestamp. This notification is only for live dashboard streams, not job
+dispatch; workers still claim jobs through the database queue or RabbitMQ.
+
 ## 6. Claiming
 
 A worker claims at most one job per database transaction. The database-polling dispatcher uses:
@@ -434,7 +440,9 @@ reformat the stored text representation; semantic JSON comparison is required by
 
 ## 14. API
 
-All endpoints require `X-Tenant-Id`. The header is validated and every query is tenant-scoped.
+All endpoints use `X-Tenant-Id`, which is validated and every query is tenant-scoped. The job stream
+also accepts the tenant as a validated `tenantId` query parameter because browser `EventSource`
+cannot set custom headers; the header takes precedence when both are present.
 
 | Method | Path | Result |
 | --- | --- | --- |
@@ -445,8 +453,18 @@ All endpoints require `X-Tenant-Id`. The header is validated and every query is 
 | `POST` | `/api/jobs/{id}/retry` | `202` dead job returned to `PENDING` |
 | `GET` | `/api/jobs/{id}/attempts` | Attempt history |
 | `GET` | `/api/jobs/{id}/events` | Lifecycle events |
+| `GET` | `/api/jobs/{id}/stream` | `text/event-stream` live lifecycle updates for one job |
 | `GET` | `/api/dashboard/summary` | Tenant status counts, backlog age, windowed metrics, limits |
 | `GET` | `/api/dashboard/activity?hours=1..168` | Zero-filled hourly lifecycle buckets |
+
+The job stream verifies ownership before opening the emitter, sends a `ready` event, and then sends
+`job-change` events for insertions into `job_events`. Each API instance subscribes to the PostgreSQL
+channel on its first stream subscriber, so worker transitions from another process are visible. The
+stream sends a keepalive comment every 20 seconds and closes after 30 minutes; the browser
+`EventSource` reconnects automatically. Notifications are best-effort invalidation hints with no
+replay, so the dashboard refetches the job, attempts, and events on every `ready` event and after
+debounced `job-change` bursts, pauses polling only while the stream is live, and falls back to
+polling whenever it is connecting, reconnecting, or unavailable.
 
 Submission body:
 
@@ -566,7 +584,8 @@ and attempt MDC-style fields; the `prod` profile emits ECS JSON.
   job-plus-outbox writes.
 - Service integration tests: submission, replay/conflict races, admission, cancellation, manual
   retry.
-- API integration tests: contract statuses, headers, problem details, tenant isolation.
+- API integration tests: contract statuses, headers, problem details, tenant isolation, and SSE job
+  streams receiving lifecycle events through PostgreSQL notifications.
 - Execution integration tests: real worker runtime completes jobs, invalid payloads go `DEAD`, and
   concurrent jobs produce one attempt each.
 - Messaging integration tests against `rabbitmq:4.4.1-management-alpine`: outbox publication,
@@ -606,6 +625,10 @@ disable the worker runtime.
 - The `dashboard` container builds the SPA in `web/` and serves it with nginx on port 3000. nginx
   proxies `/api`, `/actuator`, and the Swagger paths to `api:8080`, so the browser sees one origin.
   The console is read-mostly and has no authentication in v1; keep it on a trusted network.
+- nginx disables proxy buffering and raises the read timeout to 1 hour for `/api/jobs/*/stream`, so
+  SSE heartbeats and lifecycle events reach the browser without waiting for a buffer to fill. The API
+  opens one PostgreSQL `LISTEN` connection per instance lazily when its first job stream subscriber
+  connects, and reconnects with exponential backoff if PostgreSQL restarts.
 - A worker instance that cannot reach RabbitMQ cannot receive notifications, but it can still
   recover expired leases and promote retries on its recovery schedule; those events are published
   when connectivity returns.

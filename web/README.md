@@ -52,7 +52,9 @@ docker compose up --build -d
 
 The dashboard is at <http://localhost:3000>. Its `Dockerfile` builds the bundle with Node 24 and
 serves it from nginx; `nginx.conf` proxies API traffic to `api:8080` and falls back to
-`index.html` for client-side routes. `/healthz` is the container health endpoint.
+`index.html` for client-side routes. The job stream location disables proxy buffering and uses a
+longer read timeout so SSE events arrive as they happen. `/healthz` is the container health
+endpoint.
 
 ## Scope and safety
 
@@ -60,5 +62,9 @@ serves it from nginx; `nginx.conf` proxies API traffic to `api:8080` and falls b
 - `X-Tenant-Id` is a routing and isolation boundary, not an authorization mechanism.
 - Dashboard reads are backed by `GET /api/dashboard/summary` and `GET /api/dashboard/activity`;
   they never write.
-- Polling pauses while the tab is hidden. Active job detail polls every three seconds.
+- Polling pauses while the tab is hidden. Active job detail polls every three seconds only as a
+  fallback while the `/api/jobs/{id}/stream` SSE connection is connecting, reconnecting, or
+  unavailable; when the stream is live, events trigger debounced refetches instead.
+- Browser `EventSource` cannot send `X-Tenant-Id`, so the stream URL passes the tenant as a validated
+  `tenantId` query parameter. Overview, job lists, and summaries remain polled.
 - Payloads are displayed as inert JSON text and are never evaluated.

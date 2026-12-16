@@ -27,7 +27,8 @@ RetryBox handles the hard parts:
 - **Tenant isolation.** Every query is scoped by `X-Tenant-Id`, with a limit on pending work.
 - **Operability.** Metrics, readiness probes, job events, and attempt history are built in.
 - **Operator dashboard.** A React console shows tenant inventory, backlog age, hourly activity,
-  recent jobs, and full lifecycle detail with submit, cancel, and retry actions.
+  recent jobs, and full lifecycle detail with submit, cancel, retry, and live job updates over SSE
+  with a polling fallback.
 
 ## Architecture
 
@@ -146,13 +147,16 @@ bar, which is stored in local storage and sent as `X-Tenant-Id`:
 - **Jobs** — filter by status and type, page through results, submit a job, or cancel and retry
   from row actions. Filters and pagination live in the URL.
 - **Job detail** — lifecycle timestamps, inert payload JSON, attempt history, event timeline,
-  cancellation requests, and dead-job retries. Active jobs poll automatically.
+  cancellation requests, and dead-job retries. Active jobs update live over SSE and fall back to
+  polling if the stream is unavailable.
 - **Settings** — tenant, refresh cadence, theme, a connection check, and links to Swagger UI,
   metrics, and RabbitMQ management.
 
 The dashboard is internal-only and has no authentication in v1. `X-Tenant-Id` is an API boundary,
 not authorization, so run it on a trusted network. Dashboard reads use the read-only
-`/api/dashboard/summary` and `/api/dashboard/activity` endpoints.
+`/api/dashboard/summary` and `/api/dashboard/activity` endpoints. The job detail stream uses
+`GET /api/jobs/{id}/stream` over same-origin nginx; because `EventSource` cannot send custom
+headers, it passes the tenant as a validated `tenantId` query parameter.
 
 ### Stop and clean up
 

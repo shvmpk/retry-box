@@ -155,6 +155,7 @@ export interface ApiClient {
   getJob(id: string, signal?: AbortSignal): Promise<Job>
   getAttempts(id: string, signal?: AbortSignal): Promise<JobAttempt[]>
   getEvents(id: string, signal?: AbortSignal): Promise<JobEvent[]>
+  jobStreamUrl(id: string): string
   submitJob(input: SubmitJobInput, idempotencyKey?: string, signal?: AbortSignal): Promise<SubmitJobResult>
   cancelJob(id: string, signal?: AbortSignal): Promise<Job>
   retryJob(id: string, signal?: AbortSignal): Promise<Job>
@@ -217,6 +218,11 @@ export function createApiClient(options: { tenantId: string; baseUrl?: string })
         signal,
       })
       return data
+    },
+
+    jobStreamUrl(id) {
+      // EventSource cannot set custom headers, so the tenant travels as a validated query parameter.
+      return `${baseUrl}/api/jobs/${encodeURIComponent(id)}/stream?tenantId=${encodeURIComponent(tenantId)}`
     },
 
     async submitJob(input, idempotencyKey, signal) {

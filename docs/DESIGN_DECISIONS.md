@@ -336,9 +336,10 @@ commands. A separate static container keeps the API image and CORS model unchang
 lives in the existing repository layer, so tenant scoping and indexes stay in one codebase.
 
 **Trade-offs.** The dashboard is another deployment artifact and needs its own lint, type, and test
-gates. It polls on an interval rather than holding an SSE or WebSocket connection; this keeps the
-API stateless and is sufficient for an internal console. The activity query scans the event time
-range, so `V3` adds indexes for the tenant/status and event-time access paths.
+gates. Overview, lists, and summaries poll on an interval; job detail adds a tenant-scoped SSE stream
+(ADR-019) while keeping polling as a fallback. Polling most views keeps the read path simple and
+avoids idle connections. The activity query scans the event time range, so `V3` adds indexes for the
+tenant/status and event-time access paths.
 
 **Security.** V1 has no authentication and is intended for trusted internal networks.
 `X-Tenant-Id` remains a routing and isolation boundary, not authorization. Payloads are rendered as
@@ -348,3 +349,40 @@ inert JSON and never evaluated.
 client-interactive. Adding CORS so the SPA could call the API cross-origin, because same-origin
 nginx proxying needs no relaxation. A mutation-specific dashboard API, because the job endpoints
 already expose the required commands with idempotency and state validation.
+
+## ADR-019: Server-sent events for job detail with polling fallback
+
+**Status:** accepted.
+
+**Decision.** Live updates are limited to the open job detail view. `GET /api/jobs/{id}/stream`
+verifies the job belongs to the tenant, then opens an `SseEmitter` that immediately sends a `ready`
+event and forwards `job-change` events for lifecycle transitions. A PostgreSQL `AFTER INSERT`
+trigger on `job_events` calls `pg_notify` with the event and tenant details; each API instance
+listens on that channel while it has stream subscribers. Because browser `EventSource` cannot set
+`X-Tenant-Id`, the stream also accepts a validated `tenantId` query parameter, while the header
+remains preferred when present. The server sends keepalive comments every 20 seconds and closes
+emitters after 30 minutes; `EventSource` reconnects automatically. The client refetches the job,
+attempts, and events on every `ready` event and after debounced `job-change` bursts, pausing polling
+only while the stream is live and resuming it whenever the stream is connecting, reconnecting, or
+unavailable.
+
+**Why.** SSE is a one-way HTTP stream that fits invalidation-style updates, reconnects on its own,
+and needs no WebSocket upgrade or session state. PostgreSQL LISTEN/NOTIFY crosses API and worker
+process boundaries without adding another broker topic or coupling dashboard reads to RabbitMQ job
+delivery. Delivering notifications through the database trigger means worker transitions are observed
+even though the worker runs in a separate JVM. Polling remains the fallback and the reconciliation
+path, and refetching on every `ready` event covers transitions missed while disconnected.
+
+**Trade-offs.** Each API instance with an active stream holds one extra PostgreSQL connection for
+`LISTEN`, opened lazily on the first subscriber. Notifications are at-most-once and carry no replay;
+missed changes are reconciled only when the client refetches. The tenant id appears in the SSE query
+string and access logs, which is acceptable only because the console is internal and v1 has no
+authentication. Proxy buffering must stay off and proxy read timeouts must exceed the heartbeat
+interval. The stream does not support `Last-Event-ID` replay or multi-job subscriptions.
+
+**Rejected.** WebSockets, because updates are one-way and SSE needs no custom protocol or connection
+state. Polling all views faster, because it adds load without matching the latency of pushed job
+changes. An in-memory API event bus, because worker transitions commit in another process. A RabbitMQ
+topic for dashboard updates, because the broker queue is reserved for waking workers. PostgreSQL
+`LISTEN/NOTIFY` as the primary job dispatch mechanism, because it is best-effort and would weaken the
+durable outbox and claim model.

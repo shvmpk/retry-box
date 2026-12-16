@@ -137,6 +137,13 @@ describe("createApiClient", () => {
     await expect(api.summary()).rejects.toBe(abort)
   })
 
+  it("builds a tenant-scoped SSE URL for EventSource clients", () => {
+    const api = createApiClient({ tenantId: "tenant a", baseUrl: BASE_URL })
+    expect(api.jobStreamUrl("job-1")).toBe(
+      `${BASE_URL}/api/jobs/job-1/stream?tenantId=tenant%20a`,
+    )
+  })
+
   it("returns undefined for 204 responses", async () => {
     mockFetch(() => new Response(null, { status: 204 }))
     const api = createApiClient({ tenantId: TENANT, baseUrl: BASE_URL })

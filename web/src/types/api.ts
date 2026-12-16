@@ -75,6 +75,15 @@ export interface JobEvent {
   metadata: Record<string, unknown> | null
 }
 
+export interface JobStreamEvent {
+  eventId: number
+  jobId: string
+  eventType: string
+  previousState: JobStatus | null
+  newState: JobStatus | null
+  occurredAt: string
+}
+
 export interface DashboardWindow {
   hours: number
   submitted: number
