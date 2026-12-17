@@ -14,7 +14,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
-@SpringBootTest(properties = {"retrybox.worker.enabled=false", "retrybox.messaging.enabled=false"})
+@SpringBootTest(properties = {"retrybox.worker.enabled=false", "retrybox.messaging.enabled=false", "retrybox.tenants.allowed=demo,tenant-b"})
 @AutoConfigureMockMvc
 class DashboardApiIntegrationTest extends PostgresTestSupport {
 
@@ -112,6 +112,10 @@ class DashboardApiIntegrationTest extends PostgresTestSupport {
                 .andExpect(jsonPath("$.type").value("urn:retrybox:problem:invalid-request"));
 
         mockMvc.perform(get("/api/dashboard/summary")).andExpect(status().isBadRequest());
+
+        mockMvc.perform(get("/api/dashboard/summary").header(ApiHeaders.TENANT_ID, "disabled-tenant"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Tenant 'disabled-tenant' is not enabled for this deployment"));
     }
 
     private void submit(String body) throws Exception {

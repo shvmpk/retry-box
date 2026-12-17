@@ -2,6 +2,7 @@ package com.shvmpk.retrybox.support;
 
 import com.shvmpk.retrybox.config.RetryBoxProperties;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 
 public final class TestProperties {
@@ -22,6 +23,7 @@ public final class TestProperties {
                 new RetryBoxProperties.Retry(
                         5, 20, Duration.ofSeconds(2), Duration.ofMinutes(5), 2.0, 0.2, 3, Map.of()),
                 new RetryBoxProperties.Admission(65536, 10000, 100),
+                new RetryBoxProperties.Tenants(List.of("tenant-a", "tenant-b", "demo")),
                 new RetryBoxProperties.Recovery(Duration.ofSeconds(10), Duration.ofSeconds(2), 50),
                 new RetryBoxProperties.Messaging(
                         false,
@@ -38,6 +40,7 @@ public final class TestProperties {
 
     public static RetryBoxProperties withRetry(RetryBoxProperties.Retry retry) {
         RetryBoxProperties base = defaults();
-        return new RetryBoxProperties(base.worker(), retry, base.admission(), base.recovery(), base.messaging());
+        return new RetryBoxProperties(
+                base.worker(), retry, base.admission(), base.tenants(), base.recovery(), base.messaging());
     }
 }

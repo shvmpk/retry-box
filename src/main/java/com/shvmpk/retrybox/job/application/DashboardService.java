@@ -1,10 +1,10 @@
 package com.shvmpk.retrybox.job.application;
 
-import com.shvmpk.retrybox.config.RetryBoxProperties;
+import com.shvmpk.retrybox.config.DeploymentLimits;
 import com.shvmpk.retrybox.job.ActivityBucket;
 import com.shvmpk.retrybox.job.DashboardRepository;
 import com.shvmpk.retrybox.job.DashboardSnapshot;
-import com.shvmpk.retrybox.platform.TenantId;
+import com.shvmpk.retrybox.platform.TenantAccess;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -21,25 +21,31 @@ public class DashboardService {
 
     public static final int SUMMARY_WINDOW_HOURS = 24;
     public static final int MAX_ACTIVITY_HOURS = 168;
-    public static final int MAX_PRIORITY = 1000;
     public static final String HOUR_BUCKET = "hour";
 
     private final DashboardRepository repository;
-    private final RetryBoxProperties properties;
+    private final DeploymentLimits deploymentLimits;
+    private final TenantAccess tenantAccess;
     private final Clock clock;
 
-    public DashboardService(DashboardRepository repository, RetryBoxProperties properties, Clock clock) {
+    public DashboardService(
+            DashboardRepository repository,
+            DeploymentLimits deploymentLimits,
+            TenantAccess tenantAccess,
+            Clock clock) {
         this.repository = repository;
-        this.properties = properties;
+        this.deploymentLimits = deploymentLimits;
+        this.tenantAccess = tenantAccess;
         this.clock = clock;
     }
 
     @Transactional(readOnly = true)
     public DashboardSummary summary(String tenantId) {
-        String tenant = TenantId.require(tenantId);
+        String tenant = tenantAccess.require(tenantId);
         Instant now = clock.instant();
         Instant since = now.minus(Duration.ofHours(SUMMARY_WINDOW_HOURS));
         DashboardSnapshot snapshot = repository.snapshot(tenant, since, now);
+        DeploymentLimits.Limits limits = deploymentLimits.current();
 
         return new DashboardSummary(
                 tenant,
@@ -55,16 +61,16 @@ public class DashboardService {
                         snapshot.retriesScheduledSince(),
                         snapshot.averageAttemptDurationMs()),
                 new DashboardSummary.Limits(
-                        properties.retry().maxAllowedAttempts(),
-                        properties.admission().maxPayloadBytes(),
-                        properties.admission().maxPageSize(),
-                        MAX_PRIORITY,
-                        JobService.SUPPORTED_PAYLOAD_SCHEMA_VERSION));
+                        limits.maxAttempts(),
+                        limits.maxPayloadBytes(),
+                        limits.maxPageSize(),
+                        limits.priorityMax(),
+                        limits.supportedPayloadSchemaVersion()));
     }
 
     @Transactional(readOnly = true)
     public DashboardActivity activity(String tenantId, int hours) {
-        String tenant = TenantId.require(tenantId);
+        String tenant = tenantAccess.require(tenantId);
         if (hours < 1 || hours > MAX_ACTIVITY_HOURS) {
             throw new IllegalArgumentException("Hours must be between 1 and " + MAX_ACTIVITY_HOURS);
         }

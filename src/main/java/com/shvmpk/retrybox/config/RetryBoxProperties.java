@@ -6,7 +6,9 @@ import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
 
@@ -16,6 +18,7 @@ public record RetryBoxProperties(
         @Valid @NotNull Worker worker,
         @Valid @NotNull Retry retry,
         @Valid @NotNull Admission admission,
+        @Valid @NotNull Tenants tenants,
         @Valid @NotNull Recovery recovery,
         @Valid @NotNull Messaging messaging) {
 
@@ -69,6 +72,27 @@ public record RetryBoxProperties(
             @Min(1) int maxPayloadBytes,
             @Min(1) int maxPendingPerTenant,
             @Min(1) int maxPageSize) {}
+
+    /**
+     * Tenants addressable through this deployment. Order is significant: the first configured
+     * tenant is the dashboard default.
+     */
+    public record Tenants(List<String> allowed) {
+        public Tenants {
+            allowed = allowed == null
+                    ? List.of()
+                    : allowed.stream()
+                            .filter(Objects::nonNull)
+                            .map(String::trim)
+                            .filter(value -> !value.isEmpty())
+                            .distinct()
+                            .toList();
+        }
+
+        public String defaultTenant() {
+            return allowed.isEmpty() ? null : allowed.getFirst();
+        }
+    }
 
     public record Recovery(
             @NotNull Duration sweepInterval,

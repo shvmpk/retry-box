@@ -7,7 +7,7 @@ import com.shvmpk.retrybox.job.domain.Job;
 import com.shvmpk.retrybox.job.domain.JobStatus;
 import com.shvmpk.retrybox.job.domain.JobType;
 import com.shvmpk.retrybox.platform.JsonCodec;
-import com.shvmpk.retrybox.platform.TenantId;
+import com.shvmpk.retrybox.platform.TenantAccess;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.headers.Header;
@@ -42,11 +42,17 @@ public class JobController {
     private final JobService jobService;
     private final JobStreamService jobStreamService;
     private final JsonCodec jsonCodec;
+    private final TenantAccess tenantAccess;
 
-    public JobController(JobService jobService, JobStreamService jobStreamService, JsonCodec jsonCodec) {
+    public JobController(
+            JobService jobService,
+            JobStreamService jobStreamService,
+            JsonCodec jsonCodec,
+            TenantAccess tenantAccess) {
         this.jobService = jobService;
         this.jobStreamService = jobStreamService;
         this.jsonCodec = jsonCodec;
+        this.tenantAccess = tenantAccess;
     }
 
     @PostMapping
@@ -179,7 +185,7 @@ public class JobController {
                     String tenantQuery,
             @PathVariable UUID jobId,
             HttpServletResponse response) {
-        String tenantId = TenantId.require(tenantHeader != null ? tenantHeader : tenantQuery);
+        String tenantId = tenantAccess.require(tenantHeader != null ? tenantHeader : tenantQuery);
         jobService.get(tenantId, jobId);
         response.setHeader(HttpHeaders.CACHE_CONTROL, "no-cache");
         response.setHeader("X-Accel-Buffering", "no");

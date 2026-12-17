@@ -43,7 +43,7 @@ class FakeEventSource {
   }
 }
 
-const STREAM_URL = "http://api.test/api/jobs/job-1/stream?tenantId=tenant-a"
+const STREAM_URL = "http://api.test/api/jobs/job-1/stream?tenantId=demo"
 
 function changeEvent(data = JSON.stringify({
   eventId: 7,

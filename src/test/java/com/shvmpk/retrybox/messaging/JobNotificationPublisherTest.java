@@ -106,6 +106,7 @@ class JobNotificationPublisherTest {
                 defaults.worker(),
                 defaults.retry(),
                 defaults.admission(),
+                defaults.tenants(),
                 defaults.recovery(),
                 new RetryBoxProperties.Messaging(
                         messaging.enabled(),

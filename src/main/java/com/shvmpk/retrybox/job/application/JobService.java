@@ -1,5 +1,6 @@
 package com.shvmpk.retrybox.job.application;
 
+import com.shvmpk.retrybox.config.DeploymentLimits;
 import com.shvmpk.retrybox.config.RetryBoxProperties;
 import com.shvmpk.retrybox.job.DuplicateIdempotencyKeyException;
 import com.shvmpk.retrybox.job.JobFilter;
@@ -13,7 +14,7 @@ import com.shvmpk.retrybox.job.domain.JobEventType;
 import com.shvmpk.retrybox.job.domain.JobStatus;
 import com.shvmpk.retrybox.job.domain.JobType;
 import com.shvmpk.retrybox.platform.JsonCodec;
-import com.shvmpk.retrybox.platform.TenantId;
+import com.shvmpk.retrybox.platform.TenantAccess;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
@@ -27,12 +28,13 @@ import tools.jackson.databind.JsonNode;
 @Service
 public class JobService {
 
-    public static final int SUPPORTED_PAYLOAD_SCHEMA_VERSION = 1;
+    public static final int SUPPORTED_PAYLOAD_SCHEMA_VERSION = DeploymentLimits.SUPPORTED_PAYLOAD_SCHEMA_VERSION;
 
     private final JobRepository repository;
     private final RetryBoxProperties properties;
     private final JsonCodec jsonCodec;
     private final JobMetrics metrics;
+    private final TenantAccess tenantAccess;
     private final Clock clock;
 
     public JobService(
@@ -40,16 +42,18 @@ public class JobService {
             RetryBoxProperties properties,
             JsonCodec jsonCodec,
             JobMetrics metrics,
+            TenantAccess tenantAccess,
             Clock clock) {
         this.repository = repository;
         this.properties = properties;
         this.jsonCodec = jsonCodec;
         this.metrics = metrics;
+        this.tenantAccess = tenantAccess;
         this.clock = clock;
     }
 
     public JobSubmissionResult submit(JobSubmissionCommand command) {
-        String tenantId = TenantId.require(command.tenantId());
+        String tenantId = tenantAccess.require(command.tenantId());
         if (command.type() == null) {
             throw new IllegalArgumentException("Job type is required");
         }
@@ -74,8 +78,8 @@ public class JobService {
         }
 
         int priority = command.priority() == null ? 100 : command.priority();
-        if (priority < 0 || priority > 1000) {
-            throw new IllegalArgumentException("Priority must be between 0 and 1000");
+        if (priority < 0 || priority > DeploymentLimits.MAX_PRIORITY) {
+            throw new IllegalArgumentException("Priority must be between 0 and " + DeploymentLimits.MAX_PRIORITY);
         }
 
         int maxAttempts = command.maxAttempts() == null
@@ -173,7 +177,7 @@ public class JobService {
     @Transactional(readOnly = true)
     public Job get(String tenantId, UUID jobId) {
         return repository
-                .findByIdAndTenant(jobId, TenantId.require(tenantId))
+                .findByIdAndTenant(jobId, tenantAccess.require(tenantId))
                 .orElseThrow(() -> new JobNotFoundException(jobId));
     }
 
@@ -186,11 +190,11 @@ public class JobService {
         if (size < 1 || size > maxPageSize) {
             throw new IllegalArgumentException("Page size must be between 1 and " + maxPageSize);
         }
-        return repository.findPage(new JobFilter(TenantId.require(tenantId), status, type, page, size));
+        return repository.findPage(new JobFilter(tenantAccess.require(tenantId), status, type, page, size));
     }
 
     public Job cancel(String tenantId, UUID jobId) {
-        String tenant = TenantId.require(tenantId);
+        String tenant = tenantAccess.require(tenantId);
         Instant now = clock.instant();
         Job job = get(tenant, jobId);
 
@@ -213,7 +217,7 @@ public class JobService {
     }
 
     public Job retry(String tenantId, UUID jobId) {
-        String tenant = TenantId.require(tenantId);
+        String tenant = tenantAccess.require(tenantId);
         Job job = get(tenant, jobId);
         if (job.status() != JobStatus.DEAD) {
             throw new InvalidJobStateException(

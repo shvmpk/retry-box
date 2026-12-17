@@ -8,14 +8,14 @@ import {
   MoonIcon,
   RabbitIcon,
   RotateCcwIcon,
-  SaveIcon,
   SunIcon,
   XCircleIcon,
 } from "lucide-react"
 import { useTheme } from "next-themes"
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { toast } from "sonner"
 
+import { useDeploymentConfig } from "@/components/layout/deployment-config-context"
 import { describeError } from "@/lib/errors"
 import { PageHeader } from "@/components/common/page-header"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -32,7 +32,6 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import {
@@ -45,7 +44,7 @@ import {
 import { Separator } from "@/components/ui/separator"
 import { Switch } from "@/components/ui/switch"
 import { useApiClient } from "@/hooks/use-api"
-import { DEFAULT_TENANT, REFRESH_INTERVALS, isValidTenant, useAppStore } from "@/stores/app-store"
+import { REFRESH_INTERVALS, useAppStore } from "@/stores/app-store"
 
 const INTERVAL_ITEMS = REFRESH_INTERVALS.map((interval) => ({
   value: String(interval),
@@ -66,6 +65,7 @@ function rabbitManagementUrl(): string {
 }
 
 export function SettingsPage() {
+  const config = useDeploymentConfig()
   const tenantId = useAppStore((state) => state.tenantId)
   const recentTenants = useAppStore((state) => state.recentTenants)
   const setTenantId = useAppStore((state) => state.setTenantId)
@@ -77,31 +77,19 @@ export function SettingsPage() {
   const api = useApiClient()
   const { theme, setTheme } = useTheme()
 
-  const [tenantDraft, setTenantDraft] = useState(tenantId)
-  const [tenantError, setTenantError] = useState<string | null>(null)
   const [testing, setTesting] = useState(false)
   const [testResult, setTestResult] = useState<
     { ok: true; message: string } | { ok: false; message: string } | null
   >(null)
 
-  // Keep the form draft and connection check in sync when the active tenant changes elsewhere.
-  useEffect(() => {
-    // oxlint-disable-next-line react/set-state-in-effect
-    setTenantDraft(tenantId)
-    setTenantError(null)
-    setTestResult(null)
-  }, [tenantId])
-
-  const saveTenant = (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    const normalized = tenantDraft.trim()
-    if (!isValidTenant(normalized)) {
-      setTenantError("Use 1–64 letters, digits, hyphens, or underscores.")
+  const allowedRecentTenants = recentTenants.filter((tenant) => config.tenants.includes(tenant))
+  const switchTenant = (nextTenant: string) => {
+    if (nextTenant === tenantId || !config.tenants.includes(nextTenant)) {
       return
     }
-    setTenantError(null)
-    setTenantId(normalized)
-    toast.success(`Tenant switched to ${normalized}`)
+    setTenantId(nextTenant)
+    setTestResult(null)
+    toast.success(`Tenant switched to ${nextTenant}`)
   }
 
   const testConnection = async () => {
@@ -134,51 +122,47 @@ export function SettingsPage() {
           <CardHeader>
             <CardTitle>Tenant</CardTitle>
           </CardHeader>
-          <CardContent>
-            <form onSubmit={saveTenant} className="space-y-3">
-              <div className="space-y-2">
-                <Label htmlFor="settings-tenant">Tenant ID</Label>
-                <div className="flex gap-2">
-                  <Input
-                    id="settings-tenant"
-                    value={tenantDraft}
-                    autoComplete="off"
-                    spellCheck={false}
-                    aria-invalid={Boolean(tenantError)}
-                    onChange={(event) => {
-                      setTenantDraft(event.target.value)
-                      setTenantError(null)
-                    }}
-                  />
-                  <Button type="submit" size="sm" disabled={tenantDraft.trim() === tenantId}>
-                    <SaveIcon data-icon="inline-start" />
-                    Save
-                  </Button>
-                </div>
-                {tenantError ? (
-                  <p className="text-xs text-destructive" role="alert">
-                    {tenantError}
-                  </p>
-                ) : null}
-              </div>
-            </form>
-            {recentTenants.length > 0 ? (
+          <CardContent className="space-y-3">
+            <div className="space-y-2">
+              <Label htmlFor="settings-tenant">Active tenant</Label>
+              <Select
+                value={tenantId}
+                items={config.tenants.map((tenant) => ({ value: tenant, label: tenant }))}
+                onValueChange={(value) => {
+                  if (value) {
+                    switchTenant(value)
+                  }
+                }}
+              >
+                <SelectTrigger id="settings-tenant" className="w-56 font-mono">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {config.tenants.map((tenant) => (
+                    <SelectItem key={tenant} value={tenant} className="font-mono">
+                      {tenant}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">
+                Tenants enabled by this deployment's configuration.
+              </p>
+            </div>
+            {allowedRecentTenants.length > 0 ? (
               <>
-                <Separator className="my-3" />
+                <Separator />
                 <div className="space-y-2">
                   <p className="text-xs font-medium text-muted-foreground">Recent tenants</p>
                   <div className="flex flex-wrap gap-1.5">
-                    {recentTenants.map((tenant) => (
+                    {allowedRecentTenants.map((tenant) => (
                       <Button
                         key={tenant}
                         type="button"
                         variant={tenant === tenantId ? "secondary" : "outline"}
                         size="xs"
                         className="font-mono"
-                        onClick={() => {
-                          setTenantDraft(tenant)
-                          setTenantId(tenant)
-                        }}
+                        onClick={() => switchTenant(tenant)}
                       >
                         {tenant}
                       </Button>
@@ -339,17 +323,16 @@ export function SettingsPage() {
                 <AlertDialogHeader>
                   <AlertDialogTitle>Reset all dashboard settings?</AlertDialogTitle>
                   <AlertDialogDescription>
-                    Tenant returns to <span className="font-mono text-xs">tenant-a</span>, recent
-                    tenants are cleared, and refresh settings return to defaults. Theme is unchanged.
+                    Tenant returns to{" "}
+                    <span className="font-mono text-xs">{config.defaultTenant}</span>, recent tenants
+                    are cleared, and refresh settings return to defaults. Theme is unchanged.
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
                   <AlertDialogCancel>Keep settings</AlertDialogCancel>
                   <AlertDialogAction
                     onClick={() => {
-                      resetSettings()
-                      setTenantDraft(DEFAULT_TENANT)
-                      setTenantError(null)
+                      resetSettings(config.defaultTenant)
                       setTestResult(null)
                       toast.success("Settings reset")
                     }}

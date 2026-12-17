@@ -102,6 +102,26 @@ export interface DashboardLimits {
   supportedPayloadSchemaVersion: number
 }
 
+export interface DeploymentLimits extends DashboardLimits {
+  maxPendingPerTenant: number
+}
+
+export interface JobTypeConfig {
+  type: JobType
+  label: string
+  description: string
+  defaultMaxAttempts: number
+  defaultPriority: number
+  template: Record<string, unknown>
+}
+
+export interface DeploymentConfig {
+  limits: DeploymentLimits
+  tenants: string[]
+  defaultTenant: string
+  jobTypes: JobTypeConfig[]
+}
+
 export interface DashboardSummary {
   generatedAt: string
   tenantId: string

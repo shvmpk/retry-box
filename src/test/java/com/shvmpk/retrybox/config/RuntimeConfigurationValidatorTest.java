@@ -40,6 +40,38 @@ class RuntimeConfigurationValidatorTest {
                 .hasMessageContaining("email-notification.default-max-attempts");
     }
 
+    @Test
+    void rejectsEmptyTenantAllowlist() {
+        RetryBoxProperties defaults = TestProperties.defaults();
+        RetryBoxProperties properties = new RetryBoxProperties(
+                defaults.worker(),
+                defaults.retry(),
+                defaults.admission(),
+                new RetryBoxProperties.Tenants(java.util.List.of()),
+                defaults.recovery(),
+                defaults.messaging());
+
+        assertThatThrownBy(() -> new RuntimeConfigurationValidator(properties).validate())
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("retrybox.tenants.allowed");
+    }
+
+    @Test
+    void rejectsInvalidTenantIdInAllowlist() {
+        RetryBoxProperties defaults = TestProperties.defaults();
+        RetryBoxProperties properties = new RetryBoxProperties(
+                defaults.worker(),
+                defaults.retry(),
+                defaults.admission(),
+                new RetryBoxProperties.Tenants(java.util.List.of("good", "bad tenant")),
+                defaults.recovery(),
+                defaults.messaging());
+
+        assertThatThrownBy(() -> new RuntimeConfigurationValidator(properties).validate())
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("invalid tenant id");
+    }
+
     private static RetryBoxProperties propertiesWithPolicy(
             JobType type, int maxAttempts, Duration initialDelay, Duration maxDelay) {
         RetryBoxProperties defaults = TestProperties.defaults();

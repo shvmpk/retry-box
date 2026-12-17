@@ -4,10 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
 
+import com.shvmpk.retrybox.config.DeploymentLimits;
 import com.shvmpk.retrybox.job.ActivityBucket;
 import com.shvmpk.retrybox.job.DashboardRepository;
 import com.shvmpk.retrybox.job.DashboardSnapshot;
 import com.shvmpk.retrybox.job.domain.JobStatus;
+import com.shvmpk.retrybox.platform.TenantAccess;
 import com.shvmpk.retrybox.support.TestProperties;
 import java.time.Clock;
 import java.time.Duration;
@@ -35,7 +37,11 @@ class DashboardServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new DashboardService(repository, TestProperties.defaults(), CLOCK);
+        service = new DashboardService(
+                repository,
+                new DeploymentLimits(TestProperties.defaults()),
+                new TenantAccess(TestProperties.defaults()),
+                CLOCK);
     }
 
     @Test

@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it } from "vitest"
 
 import {
   DEFAULT_REFRESH_INTERVAL_MS,
-  DEFAULT_TENANT,
   MAX_RECENT_TENANTS,
   isValidTenant,
   useAppStore,
@@ -10,7 +9,7 @@ import {
 
 describe("isValidTenant", () => {
   it("accepts 1-64 letters, digits, hyphens, and underscores", () => {
-    expect(isValidTenant("tenant-a")).toBe(true)
+    expect(isValidTenant("demo")).toBe(true)
     expect(isValidTenant("Tenant_B_09")).toBe(true)
     expect(isValidTenant("a")).toBe(true)
     expect(isValidTenant("a".repeat(64))).toBe(true)
@@ -30,7 +29,7 @@ describe("useAppStore", () => {
   beforeEach(() => {
     localStorage.clear()
     useAppStore.setState({
-      tenantId: DEFAULT_TENANT,
+      tenantId: "",
       recentTenants: [],
       autoRefresh: true,
       refreshIntervalMs: DEFAULT_REFRESH_INTERVAL_MS,
@@ -40,12 +39,12 @@ describe("useAppStore", () => {
 
   it("trims the tenant and keeps a deduplicated recency list", () => {
     const { setTenantId } = useAppStore.getState()
-    setTenantId("  tenant-b  ")
-    setTenantId("tenant-c")
-    setTenantId("tenant-b")
+    setTenantId("  staging  ")
+    setTenantId("ops")
+    setTenantId("staging")
 
-    expect(useAppStore.getState().tenantId).toBe("tenant-b")
-    expect(useAppStore.getState().recentTenants).toEqual(["tenant-b", "tenant-c"])
+    expect(useAppStore.getState().tenantId).toBe("staging")
+    expect(useAppStore.getState().recentTenants).toEqual(["staging", "ops"])
   })
 
   it("caps recent tenants", () => {
@@ -58,17 +57,28 @@ describe("useAppStore", () => {
 
   it("resets persisted settings without touching dialog state", () => {
     const state = useAppStore.getState()
-    state.setTenantId("tenant-b")
+    state.setTenantId("staging")
     state.setAutoRefresh(false)
 
     state.setSubmitDialogOpen(true)
-    state.resetSettings()
+    state.resetSettings("demo")
 
     const reset = useAppStore.getState()
-    expect(reset.tenantId).toBe(DEFAULT_TENANT)
+    expect(reset.tenantId).toBe("demo")
     expect(reset.recentTenants).toEqual([])
     expect(reset.autoRefresh).toBe(true)
     expect(reset.refreshIntervalMs).toBe(DEFAULT_REFRESH_INTERVAL_MS)
     expect(reset.submitDialogOpen).toBe(true)
+  })
+
+  it("starts with no tenant when none is persisted", () => {
+    useAppStore.setState({
+      tenantId: "",
+      recentTenants: [],
+      autoRefresh: true,
+      refreshIntervalMs: DEFAULT_REFRESH_INTERVAL_MS,
+      submitDialogOpen: false,
+    })
+    expect(useAppStore.getState().tenantId).toBe("")
   })
 })

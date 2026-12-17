@@ -2,6 +2,7 @@ import type {
   ActivityPoint,
   DashboardActivity,
   DashboardSummary,
+  DeploymentConfig,
   Job,
   JobAttempt,
   JobEvent,
@@ -261,6 +262,28 @@ export function createApiClient(options: { tenantId: string; baseUrl?: string })
 }
 
 export type ReadinessState = "ready" | "unavailable" | "unknown"
+
+export async function loadDeploymentConfig(
+  baseUrl = "",
+  signal?: AbortSignal,
+): Promise<DeploymentConfig> {
+  let response: Response
+  try {
+    response = await fetch(`${baseUrl}/api/config`, {
+      headers: { Accept: "application/json, application/problem+json" },
+      signal,
+    })
+  } catch (error) {
+    if (isAbortError(error)) {
+      throw error
+    }
+    throw new NetworkError()
+  }
+  if (!response.ok) {
+    throw await toApiError(response)
+  }
+  return (await response.json()) as DeploymentConfig
+}
 
 export async function checkReadiness(
   baseUrl = "",

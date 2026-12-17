@@ -1,6 +1,7 @@
 package com.shvmpk.retrybox.config;
 
 import jakarta.annotation.PostConstruct;
+import java.util.regex.Pattern;
 import java.time.Duration;
 import org.springframework.stereotype.Component;
 
@@ -11,6 +12,8 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class RuntimeConfigurationValidator {
+
+    private static final Pattern TENANT_ID = Pattern.compile("[A-Za-z0-9_-]{1,64}");
 
     private final RetryBoxProperties properties;
 
@@ -34,6 +37,17 @@ public class RuntimeConfigurationValidator {
         if (worker.pollInterval().compareTo(worker.leaseDuration()) >= 0) {
             throw new IllegalStateException(
                     "retrybox.worker.poll-interval must be shorter than retrybox.worker.lease-duration");
+        }
+
+        RetryBoxProperties.Tenants tenants = properties.tenants();
+        if (tenants == null || tenants.allowed() == null || tenants.allowed().isEmpty()) {
+            throw new IllegalStateException("retrybox.tenants.allowed must contain at least one tenant id");
+        }
+        for (String tenant : tenants.allowed()) {
+            if (tenant == null || !TENANT_ID.matcher(tenant).matches()) {
+                throw new IllegalStateException(
+                        "retrybox.tenants.allowed contains an invalid tenant id: " + tenant);
+            }
         }
 
         RetryBoxProperties.Retry retry = properties.retry();

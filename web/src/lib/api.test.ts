@@ -6,9 +6,10 @@ import {
   activityToChartRows,
   checkReadiness,
   createApiClient,
+  loadDeploymentConfig,
 } from "@/lib/api"
 
-const TENANT = "tenant-a"
+const TENANT = "demo"
 const BASE_URL = "http://api.test"
 
 function jsonResponse(body: unknown, init: ResponseInit = {}) {
@@ -27,6 +28,19 @@ function mockFetch(handler: (url: string, init?: RequestInit) => Promise<Respons
 
 afterEach(() => {
   vi.unstubAllGlobals()
+})
+
+describe("loadDeploymentConfig", () => {
+  it("loads configuration without a tenant header", async () => {
+    const fetchMock = mockFetch(() => jsonResponse({ tenants: ["demo"], defaultTenant: "demo" }))
+
+    const config = await loadDeploymentConfig(BASE_URL)
+
+    expect(config.defaultTenant).toBe("demo")
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe(`${BASE_URL}/api/config`)
+    expect(init?.headers).toEqual({ Accept: "application/json, application/problem+json" })
+  })
 })
 
 describe("createApiClient", () => {

@@ -2,7 +2,6 @@ import { create } from "zustand"
 import { persist } from "zustand/middleware"
 
 export const TENANT_PATTERN = /^[A-Za-z0-9_-]{1,64}$/
-export const DEFAULT_TENANT = "tenant-a"
 export const DEFAULT_REFRESH_INTERVAL_MS = 5000
 export const REFRESH_INTERVALS = [3000, 5000, 10000, 30000] as const
 export const MAX_RECENT_TENANTS = 5
@@ -24,11 +23,11 @@ interface AppState extends PersistedSettings {
   setAutoRefresh: (autoRefresh: boolean) => void
   setRefreshIntervalMs: (intervalMs: number) => void
   setSubmitDialogOpen: (open: boolean) => void
-  resetSettings: () => void
+  resetSettings: (defaultTenant?: string) => void
 }
 
 const defaultSettings: PersistedSettings = {
-  tenantId: DEFAULT_TENANT,
+  tenantId: "",
   recentTenants: [],
   autoRefresh: true,
   refreshIntervalMs: DEFAULT_REFRESH_INTERVAL_MS,
@@ -55,7 +54,7 @@ export const useAppStore = create<AppState>()(
       setAutoRefresh: (autoRefresh) => set({ autoRefresh }),
       setRefreshIntervalMs: (refreshIntervalMs) => set({ refreshIntervalMs }),
       setSubmitDialogOpen: (submitDialogOpen) => set({ submitDialogOpen }),
-      resetSettings: () => set({ ...defaultSettings }),
+      resetSettings: (defaultTenant = "") => set({ ...defaultSettings, tenantId: defaultTenant }),
     }),
     {
       name: "retrybox-settings",
@@ -69,7 +68,7 @@ export const useAppStore = create<AppState>()(
       merge: (persisted, current) => {
         const stored = persisted as Partial<PersistedSettings> | undefined
         const tenantId =
-          stored?.tenantId && isValidTenant(stored.tenantId) ? stored.tenantId.trim() : DEFAULT_TENANT
+          stored?.tenantId && isValidTenant(stored.tenantId) ? stored.tenantId.trim() : ""
         const interval = stored?.refreshIntervalMs
         return {
           ...current,

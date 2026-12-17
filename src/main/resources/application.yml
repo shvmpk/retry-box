@@ -93,6 +93,8 @@ retrybox:
     max-payload-bytes: 65536
     max-pending-per-tenant: 10000
     max-page-size: 100
+  tenants:
+    allowed: ${RETRYBOX_ALLOWED_TENANTS:demo}
   recovery:
     sweep-interval: 10s
     retry-sweep-interval: 2s

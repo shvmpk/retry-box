@@ -64,6 +64,11 @@ class WorkerPoolTest {
                 Duration.ofSeconds(30),
                 Duration.ofSeconds(3));
         return new RetryBoxProperties(
-                worker, defaults.retry(), defaults.admission(), defaults.recovery(), defaults.messaging());
+                worker,
+                defaults.retry(),
+                defaults.admission(),
+                defaults.tenants(),
+                defaults.recovery(),
+                defaults.messaging());
     }
 }

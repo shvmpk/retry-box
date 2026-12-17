@@ -9,7 +9,7 @@ import java.util.UUID;
 
 public final class JobFixtures {
 
-    public static final String TENANT = "tenant-a";
+    public static final String TENANT = "demo";
     public static final String WORKER = "worker-1";
 
     private JobFixtures() {}
