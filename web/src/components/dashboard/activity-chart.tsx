@@ -63,7 +63,7 @@ export function ActivityChart({
     <Card>
       <CardHeader>
         <CardTitle>Activity</CardTitle>
-        <CardDescription>Lifecycle events in hourly UTC buckets.</CardDescription>
+        <CardDescription>Hourly buckets · local time.</CardDescription>
         <CardAction>
           <div className="flex items-center gap-1" role="group" aria-label="Activity range">
             {RANGES.map((range) => (
@@ -134,7 +134,6 @@ export function ActivityChart({
           <EmptyState
             icon={ActivityIcon}
             title="No activity in this window"
-            description="Submit a job or widen the range to see lifecycle events."
             className="py-8"
           />
         )}

@@ -10,15 +10,12 @@ import { Link, useLocation } from "react-router-dom"
 import {
   Sidebar,
   SidebarContent,
-  SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
-  SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
-  SidebarSeparator,
 } from "@/components/ui/sidebar"
 import { useAppStore } from "@/stores/app-store"
 
@@ -48,7 +45,6 @@ export function AppSidebar() {
               </div>
               <div className="grid flex-1 text-left text-sm leading-tight">
                 <span className="truncate font-semibold">RetryBox</span>
-                <span className="truncate text-xs text-muted-foreground">Operations console</span>
               </div>
             </SidebarMenuButton>
           </SidebarMenuItem>
@@ -56,7 +52,6 @@ export function AppSidebar() {
       </SidebarHeader>
       <SidebarContent>
         <SidebarGroup>
-          <SidebarGroupLabel>Operate</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
               {NAV_ITEMS.map((item) => {
@@ -78,7 +73,6 @@ export function AppSidebar() {
           </SidebarGroupContent>
         </SidebarGroup>
         <SidebarGroup>
-          <SidebarGroupLabel>Actions</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
               <SidebarMenuItem>
@@ -94,12 +88,6 @@ export function AppSidebar() {
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
-      <SidebarFooter>
-        <SidebarSeparator />
-        <div className="rounded-lg bg-sidebar-accent/60 p-2 text-[11px] leading-relaxed text-muted-foreground group-data-[collapsible=icon]:hidden">
-          Internal operations tool. The tenant header is an API boundary, not authentication.
-        </div>
-      </SidebarFooter>
     </Sidebar>
   )
 }

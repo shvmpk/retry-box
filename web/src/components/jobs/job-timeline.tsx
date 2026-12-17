@@ -61,11 +61,7 @@ function eventMeta(eventType: string) {
 export function JobTimeline({ events }: { events: JobEvent[] }) {
   if (events.length === 0) {
     return (
-      <EmptyState
-        icon={InboxIcon}
-        title="No lifecycle events"
-        description="Events appear as the job is claimed, retried, or finishes."
-      />
+      <EmptyState icon={InboxIcon} title="No lifecycle events" />
     )
   }
 

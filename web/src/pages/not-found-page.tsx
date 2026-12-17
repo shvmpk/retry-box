@@ -9,7 +9,7 @@ export function NotFoundPage() {
     <EmptyState
       icon={CompassIcon}
       title="Page not found"
-      description="The page you requested does not exist in the operations console."
+      description="The page you requested does not exist."
       action={<Button render={<Link to="/" />}>Back to overview</Button>}
       className="py-24"
     />

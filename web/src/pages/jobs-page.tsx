@@ -1,6 +1,6 @@
 import { InboxIcon, SearchXIcon } from "lucide-react"
 import { useEffect, useState } from "react"
-import { useNavigate, useSearchParams } from "react-router-dom"
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom"
 
 import { EmptyState, LoadingRows } from "@/components/common/empty-state"
 import { ErrorState } from "@/components/common/error-state"
@@ -23,8 +23,8 @@ const PAGE_SIZES = [10, 20, 50, 100]
 export function JobsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const navigate = useNavigate()
+  const location = useLocation()
   const setSubmitDialogOpen = useAppStore((state) => state.setSubmitDialogOpen)
-  const tenantId = useAppStore((state) => state.tenantId)
 
   const statusParam = searchParams.get("status")
   const typeParam = searchParams.get("type")
@@ -82,12 +82,6 @@ export function JobsPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Jobs"
-        description={
-          <>
-            Every job for <span className="font-mono text-foreground">{tenantId}</span>. Filters and
-            pagination are reflected in the URL.
-          </>
-        }
         actions={<RefreshButton onClick={refresh} isRefreshing={jobs.isRefreshing} />}
       />
 
@@ -100,7 +94,9 @@ export function JobsPage() {
             onStatusChange={(next) => updateParam("status", next)}
             onTypeChange={(next) => updateParam("type", next)}
             onOpenJobId={(id) => {
-              navigate(`/jobs/${id}`)
+              navigate(`/jobs/${id}`, {
+                state: { from: `${location.pathname}${location.search}` },
+              })
             }}
           />
         </div>
@@ -117,7 +113,6 @@ export function JobsPage() {
             <EmptyState
               icon={SearchXIcon}
               title="No jobs match these filters"
-              description="Try a different status or type, or clear the filters."
               action={
                 <Button variant="outline" size="sm" onClick={clearFilters}>
                   Clear filters
@@ -128,7 +123,6 @@ export function JobsPage() {
             <EmptyState
               icon={InboxIcon}
               title="No jobs for this tenant"
-              description="Submit a job to start exercising the retry lifecycle."
               action={
                 <Button size="sm" onClick={() => setSubmitDialogOpen(true)}>
                   Submit job

@@ -5,7 +5,7 @@ import {
   MoreHorizontalIcon,
   RotateCcwIcon,
 } from "lucide-react"
-import { Link, useNavigate } from "react-router-dom"
+import { Link, useLocation, useNavigate } from "react-router-dom"
 import { toast } from "sonner"
 
 import { CopyButton } from "@/components/common/copy-button"
@@ -36,9 +36,6 @@ function nextRun(job: Job) {
   if (job.status === "PENDING" || job.status === "RETRY_WAIT") {
     return <TimeAgo value={job.nextExecutionAt} />
   }
-  if (job.status === "RUNNING") {
-    return <TimeAgo value={job.startedAt} empty="—" />
-  }
   return <span className="text-muted-foreground">—</span>
 }
 
@@ -50,6 +47,8 @@ export function JobsTable({
   onQuickAction: (job: Job, action: "cancel" | "retry") => void
 }) {
   const navigate = useNavigate()
+  const location = useLocation()
+  const returnTo = `${location.pathname}${location.search}`
 
   return (
     <Table>
@@ -74,6 +73,7 @@ export function JobsTable({
               <div className="flex items-center gap-1">
                 <Link
                   to={`/jobs/${job.id}`}
+                  state={{ from: returnTo }}
                   className="font-mono text-xs underline-offset-4 group-hover:underline"
                   aria-label={`Open job ${job.id}`}
                 >
@@ -103,7 +103,7 @@ export function JobsTable({
             <TableCell className="pr-4 text-right">
               <JobRowMenu
                 job={job}
-                onView={() => navigate(`/jobs/${job.id}`)}
+                onView={() => navigate(`/jobs/${job.id}`, { state: { from: returnTo } })}
                 onQuickAction={onQuickAction}
               />
             </TableCell>
@@ -123,7 +123,9 @@ function JobRowMenu({
   onView: () => void
   onQuickAction: (job: Job, action: "cancel" | "retry") => void
 }) {
-  const canCancel = !TERMINAL_STATUSES.has(job.status as JobStatus)
+  const canCancel =
+    !TERMINAL_STATUSES.has(job.status as JobStatus) &&
+    !(job.status === "RUNNING" && job.cancelRequestedAt)
   const canRetry = job.status === "DEAD"
 
   return (

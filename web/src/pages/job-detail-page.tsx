@@ -8,7 +8,7 @@ import {
   SearchXIcon,
 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
-import { Link, useParams } from "react-router-dom"
+import { Link, useLocation, useParams } from "react-router-dom"
 
 import { CopyButton } from "@/components/common/copy-button"
 import { EmptyState, LoadingRows } from "@/components/common/empty-state"
@@ -32,7 +32,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
-import { Separator } from "@/components/ui/separator"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
   Table,
@@ -45,13 +44,16 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useJob, useJobAttempts, useJobEvents, useJobStream } from "@/hooks/use-api"
 import { ApiError } from "@/lib/api"
-import { formatBytes, formatDateTime, shortId } from "@/lib/format"
+import { formatBytes, shortId } from "@/lib/format"
 import { formatJson, payloadByteSize } from "@/lib/job-payload"
+import { jobListReturnPath } from "@/lib/navigation"
 import { ACTIVE_STATUSES, TERMINAL_STATUSES } from "@/types/api"
 import type { Job } from "@/types/api"
 
 export function JobDetailPage() {
   const { id } = useParams<{ id: string }>()
+  const location = useLocation()
+  const returnTo = jobListReturnPath(location.state)
   const stream = useJobStream(id, Boolean(id))
   const streamLive = stream.status === "live"
   const jobResource = useJob(id, streamLive)
@@ -89,14 +91,15 @@ export function JobDetailPage() {
   }
 
   const notFound = jobResource.error instanceof ApiError && jobResource.error.status === 404
+  const cancelRequested = job?.status === "RUNNING" && Boolean(job.cancelRequestedAt)
+  const canCancel = job ? !TERMINAL_STATUSES.has(job.status) && !cancelRequested : false
 
   if (!id) {
     return (
       <EmptyState
         icon={SearchXIcon}
         title="Job not found"
-        description="The job ID in the URL is missing."
-        action={<Button render={<Link to="/jobs" />}>Back to jobs</Button>}
+        action={<Button render={<Link to={returnTo} />}>Back to jobs</Button>}
       />
     )
   }
@@ -104,7 +107,7 @@ export function JobDetailPage() {
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <Button variant="ghost" size="sm" className="-ml-2 w-fit text-muted-foreground" render={<Link to="/jobs" />}>
+        <Button variant="ghost" size="sm" className="-ml-2 w-fit text-muted-foreground" render={<Link to={returnTo} />}>
           <ArrowLeftIcon data-icon="inline-start" />
           Back to jobs
         </Button>
@@ -115,7 +118,7 @@ export function JobDetailPage() {
           icon={SearchXIcon}
           title="Job not found for this tenant"
           description="It may belong to another tenant, or the ID is incorrect."
-          action={<Button render={<Link to="/jobs" />}>Back to jobs</Button>}
+          action={<Button render={<Link to={returnTo} />}>Back to jobs</Button>}
         />
       ) : jobResource.error && !job ? (
         <ErrorState error={jobResource.error} onRetry={refreshAll} title="Job unavailable" />
@@ -134,16 +137,13 @@ export function JobDetailPage() {
                 <JobStatusBadge status={job.status} />
                 <JobStreamIndicator status={stream.status} />
                 <JobTypeLabel type={job.type} className="text-sm" />
-                <span className="font-mono text-xs text-muted-foreground">
-                  schema v{job.payloadSchemaVersion}
-                </span>
               </div>
             }
             actions={
               <div className="flex flex-wrap items-center gap-2">
                 <CopyButton value={job.id} label="Copy job ID" className="border" />
                 <RefreshButton onClick={refreshAll} isRefreshing={jobResource.isRefreshing} />
-                {!TERMINAL_STATUSES.has(job.status) ? (
+                {canCancel ? (
                   <Button
                     variant={job.status === "RUNNING" ? "outline" : "destructive"}
                     size="sm"
@@ -176,8 +176,7 @@ export function JobDetailPage() {
               <InfoIcon />
               <AlertTitle>Cancellation requested</AlertTitle>
               <AlertDescription>
-                The worker was asked to stop at its next heartbeat. The job may still complete first.
-                This page updates while the job is active.
+                The worker will stop at its next heartbeat. The job may still complete first.
               </AlertDescription>
             </Alert>
           ) : null}
@@ -217,9 +216,6 @@ export function JobDetailPage() {
               <Card>
                 <CardHeader>
                   <CardTitle>Attempts</CardTitle>
-                  <CardDescription>
-                    Each claim creates an attempt. Failures are classified before retry scheduling.
-                  </CardDescription>
                 </CardHeader>
                 <CardContent className="px-0">
                   {attempts.error && !attempts.data ? (
@@ -236,7 +232,6 @@ export function JobDetailPage() {
                     <EmptyState
                       icon={InboxIcon}
                       title="No attempts yet"
-                      description="An attempt is recorded when a worker claims the job."
                       className="py-8"
                     />
                   ) : (
@@ -292,9 +287,6 @@ export function JobDetailPage() {
               <Card>
                 <CardHeader>
                   <CardTitle>Lifecycle events</CardTitle>
-                  <CardDescription>
-                    Append-only history, newest first. Metadata is retained for debugging.
-                  </CardDescription>
                 </CardHeader>
                 <CardContent>
                   {events.error && !events.data ? (
@@ -343,7 +335,6 @@ function JobSummary({ job }: { job: Job }) {
     <Card>
       <CardHeader>
         <CardTitle>Lifecycle</CardTitle>
-        <CardDescription>Timing and execution budget for this job.</CardDescription>
       </CardHeader>
       <CardContent>
         <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-6">
@@ -357,7 +348,13 @@ function JobSummary({ job }: { job: Job }) {
             <TimeAgo value={job.completedAt} />
           </DetailItem>
           <DetailItem label="Next execution">
-            <TimeAgo value={job.nextExecutionAt} />
+            <TimeAgo
+              value={
+                job.status === "PENDING" || job.status === "RETRY_WAIT"
+                  ? job.nextExecutionAt
+                  : null
+              }
+            />
           </DetailItem>
           <DetailItem label="Attempts">
             <span className="tabular-nums">
@@ -411,14 +408,6 @@ function PayloadPanel({ job }: { job: Job }) {
         <pre className="max-h-[28rem] overflow-auto rounded-lg bg-muted/50 p-4 font-mono text-xs leading-relaxed">
           {text}
         </pre>
-        <p className="mt-3 text-xs text-muted-foreground">
-          Payloads are stored as JSON and never evaluated by the dashboard. Created{" "}
-          {formatDateTime(job.createdAt)}.
-        </p>
-        <Separator className="my-3" />
-        <p className="text-xs text-muted-foreground">
-          Priority is metadata; the outbox delivers in FIFO order regardless of priority.
-        </p>
       </CardContent>
     </Card>
   )

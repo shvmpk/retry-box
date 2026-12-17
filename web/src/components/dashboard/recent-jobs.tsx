@@ -10,7 +10,6 @@ import {
   Card,
   CardAction,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
@@ -30,7 +29,6 @@ export function RecentJobs({ jobs }: { jobs: Job[] }) {
     <Card>
       <CardHeader>
         <CardTitle>Recent jobs</CardTitle>
-        <CardDescription>Latest submissions for the current tenant.</CardDescription>
         <CardAction>
           <Button variant="ghost" size="xs" render={<Link to="/jobs" />}>
             View all
@@ -43,7 +41,6 @@ export function RecentJobs({ jobs }: { jobs: Job[] }) {
           <EmptyState
             icon={InboxIcon}
             title="No jobs yet"
-            description="Submit a job to see it move through the lifecycle."
             className="py-8"
           />
         ) : (

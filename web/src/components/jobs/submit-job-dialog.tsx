@@ -9,7 +9,6 @@ import {
   Dialog,
   DialogClose,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -58,10 +57,6 @@ export function SubmitJobDialog() {
       <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Submit a job</DialogTitle>
-          <DialogDescription>
-            Jobs are validated by their handler and retried with exponential backoff. Priority is
-            recorded metadata; the FIFO outbox does not reorder deliveries.
-          </DialogDescription>
         </DialogHeader>
         {open ? <SubmitJobForm onClose={() => setOpen(false)} /> : null}
       </DialogContent>
@@ -70,7 +65,6 @@ export function SubmitJobDialog() {
 }
 
 function SubmitJobForm({ onClose }: { onClose: () => void }) {
-  const tenantId = useAppStore((state) => state.tenantId)
   const api = useApiClient()
   const navigate = useNavigate()
 
@@ -81,7 +75,14 @@ function SubmitJobForm({ onClose }: { onClose: () => void }) {
   const priorityMax = limits?.priorityMax ?? DEFAULT_PRIORITY_MAX
 
   const [type, setType] = useState<JobType>("EMAIL_NOTIFICATION")
-  const [payloadText, setPayloadText] = useState(() => templateText("EMAIL_NOTIFICATION"))
+  const [payloads, setPayloads] = useState<Record<JobType, string>>(() => ({
+    EMAIL_NOTIFICATION: templateText("EMAIL_NOTIFICATION"),
+    REPORT_GENERATION: templateText("REPORT_GENERATION"),
+    FILE_PROCESSING: templateText("FILE_PROCESSING"),
+  }))
+  const payloadText = payloads[type]
+  const setPayloadText = (value: string) =>
+    setPayloads((current) => ({ ...current, [type]: value }))
   const [priority, setPriority] = useState("100")
   const [maxAttempts, setMaxAttempts] = useState("")
   const [scheduledAt, setScheduledAt] = useState(() => toLocalDateTimeInput(new Date()))
@@ -106,7 +107,6 @@ function SubmitJobForm({ onClose }: { onClose: () => void }) {
 
   const changeType = (next: JobType) => {
     setType(next)
-    setPayloadText(templateText(next))
     setFormError(null)
   }
 
@@ -156,7 +156,7 @@ function SubmitJobForm({ onClose }: { onClose: () => void }) {
       toast.success(result.replayed ? "Existing job returned" : "Job accepted", {
         description: result.replayed
           ? "The idempotency key matched an earlier submission."
-          : `Job ${result.job.id.slice(0, 8)} is queued for tenant ${tenantId}.`,
+          : `Job ${result.job.id.slice(0, 8)} is queued.`,
         action: {
           label: "View job",
           onClick: () => navigate(`/jobs/${result.job.id}`),
@@ -237,11 +237,9 @@ function SubmitJobForm({ onClose }: { onClose: () => void }) {
             onChange={(event) => setPayloadText(event.target.value)}
             spellCheck={false}
             aria-invalid={Boolean(payloadError)}
-            aria-describedby="payload-help"
             className="min-h-40 font-mono text-xs leading-relaxed"
           />
-          <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span id="payload-help">A JSON object, validated again by the handler.</span>
+          <div className="text-right text-xs text-muted-foreground">
             <span className={payloadTooLarge ? "text-destructive" : undefined}>
               {formatBytes(byteSize)} / {formatBytes(maxPayloadBytes)}
             </span>
@@ -261,7 +259,6 @@ function SubmitJobForm({ onClose }: { onClose: () => void }) {
               aria-invalid={priorityInvalid}
               onChange={(event) => setPriority(event.target.value)}
             />
-            <p className="text-xs text-muted-foreground">0–{priorityMax}, default 100.</p>
           </div>
           <div className="space-y-2">
             <Label htmlFor="job-max-attempts">Max attempts</Label>
@@ -276,7 +273,6 @@ function SubmitJobForm({ onClose }: { onClose: () => void }) {
               aria-invalid={attemptsInvalid}
               onChange={(event) => setMaxAttempts(event.target.value)}
             />
-            <p className="text-xs text-muted-foreground">Leave blank to use the type default.</p>
           </div>
         </div>
 
@@ -288,9 +284,6 @@ function SubmitJobForm({ onClose }: { onClose: () => void }) {
             value={scheduledAt}
             onChange={(event) => setScheduledAt(event.target.value)}
           />
-          <p className="text-xs text-muted-foreground">
-            Local time, sent as UTC. A time in the past makes the job immediately eligible.
-          </p>
         </div>
 
         <div className="space-y-2">
@@ -319,12 +312,9 @@ function SubmitJobForm({ onClose }: { onClose: () => void }) {
               >
                 <DicesIcon />
               </TooltipTrigger>
-              <TooltipContent>Generate a random key</TooltipContent>
+              <TooltipContent>Generate random key</TooltipContent>
             </Tooltip>
           </div>
-          <p className="text-xs text-muted-foreground">
-            Reusing a key with an identical payload replays the original job.
-          </p>
         </div>
 
         {apiError ? <SubmissionApiError error={apiError} /> : null}

@@ -7,7 +7,6 @@ import {
   Dialog,
   DialogClose,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -17,7 +16,6 @@ import {
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
@@ -79,7 +77,6 @@ export function TenantSwitcher() {
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-56">
           <DropdownMenuGroup>
-            <DropdownMenuLabel>Tenant</DropdownMenuLabel>
             {recentTenants.length === 0 ? (
               <DropdownMenuItem disabled>No recent tenants</DropdownMenuItem>
             ) : (
@@ -104,10 +101,6 @@ export function TenantSwitcher() {
           <form onSubmit={submit} className="contents">
             <DialogHeader>
               <DialogTitle>Change tenant</DialogTitle>
-              <DialogDescription>
-                Every dashboard read and job action is scoped to this tenant. Switching tenants returns
-                you to the overview.
-              </DialogDescription>
             </DialogHeader>
             <div className="space-y-2">
               <Label htmlFor="tenant-id">Tenant ID</Label>
@@ -119,16 +112,12 @@ export function TenantSwitcher() {
                 spellCheck={false}
                 value={draft}
                 aria-invalid={Boolean(error)}
-                aria-describedby="tenant-help tenant-error"
+                aria-describedby={error ? "tenant-error" : undefined}
                 onChange={(event) => {
                   setDraft(event.target.value)
                   setError(null)
                 }}
               />
-              <p id="tenant-help" className="text-xs text-muted-foreground">
-                1–64 letters, digits, hyphens, or underscores. The header is an API boundary, not
-                authentication.
-              </p>
               {error ? (
                 <p id="tenant-error" className="text-xs text-destructive" role="alert">
                   {error}

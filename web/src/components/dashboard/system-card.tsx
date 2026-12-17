@@ -7,9 +7,8 @@ import {
 
 import { CopyButton } from "@/components/common/copy-button"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import type { ReadinessState } from "@/lib/api"
 import { formatRelative } from "@/lib/format"
 
@@ -22,32 +21,27 @@ function rabbitManagementUrl(): string {
 
 const READINESS = {
   ready: {
-    label: "Readiness probe passing",
+    label: "API ready",
     dotClassName: "bg-emerald-500",
-    hint: "API and database reachable",
   },
   unavailable: {
-    label: "Readiness probe failing",
+    label: "API unavailable",
     dotClassName: "bg-destructive",
-    hint: "Check the API and PostgreSQL",
   },
   unknown: {
-    label: "Readiness unknown",
+    label: "API status unknown",
     dotClassName: "bg-muted-foreground/50",
-    hint: "No probe response yet",
   },
-} satisfies Record<ReadinessState, { label: string; dotClassName: string; hint: string }>
+} satisfies Record<ReadinessState, { label: string; dotClassName: string }>
 
 export function SystemCard({
   readiness,
   checkedAt,
   apiOrigin,
-  tenantId,
 }: {
   readiness: ReadinessState
   checkedAt: number | null
   apiOrigin: string
-  tenantId: string
 }) {
   const state = READINESS[readiness]
   const links = [
@@ -60,7 +54,6 @@ export function SystemCard({
     <Card>
       <CardHeader>
         <CardTitle>System</CardTitle>
-        <CardDescription>Readiness probe and operator tooling.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="flex items-start gap-3">
@@ -70,7 +63,6 @@ export function SystemCard({
           />
           <div className="space-y-0.5">
             <p className="text-sm font-medium">{state.label}</p>
-            <p className="text-xs text-muted-foreground">{state.hint}</p>
             {checkedAt ? (
               <p className="text-xs text-muted-foreground">Checked {formatRelative(new Date(checkedAt).toISOString())}</p>
             ) : null}
@@ -83,10 +75,6 @@ export function SystemCard({
             <CopyButton value={apiOrigin} label="Copy API origin" />
           </div>
           <p className="break-all font-mono text-xs">{apiOrigin}</p>
-          <p className="text-xs text-muted-foreground">
-            Tenant <span className="font-mono">{tenantId}</span> · dashboard reads are tenant-scoped;
-            infrastructure links are system-wide.
-          </p>
         </div>
         <Separator />
         <div className="flex flex-col gap-1">
@@ -109,16 +97,5 @@ export function SystemCard({
         </div>
       </CardContent>
     </Card>
-  )
-}
-
-export function SystemCardSkeletonHint() {
-  return (
-    <Tooltip>
-      <TooltipTrigger render={<span className="text-xs text-muted-foreground" />}>
-        Probe pending
-      </TooltipTrigger>
-      <TooltipContent>Readiness is checked every 10 seconds</TooltipContent>
-    </Tooltip>
   )
 }

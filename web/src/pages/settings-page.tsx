@@ -13,7 +13,7 @@ import {
   XCircleIcon,
 } from "lucide-react"
 import { useTheme } from "next-themes"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { toast } from "sonner"
 
 import { describeError } from "@/lib/errors"
@@ -31,7 +31,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
@@ -45,7 +45,7 @@ import {
 import { Separator } from "@/components/ui/separator"
 import { Switch } from "@/components/ui/switch"
 import { useApiClient } from "@/hooks/use-api"
-import { REFRESH_INTERVALS, isValidTenant, useAppStore } from "@/stores/app-store"
+import { DEFAULT_TENANT, REFRESH_INTERVALS, isValidTenant, useAppStore } from "@/stores/app-store"
 
 const INTERVAL_ITEMS = REFRESH_INTERVALS.map((interval) => ({
   value: String(interval),
@@ -84,6 +84,14 @@ export function SettingsPage() {
     { ok: true; message: string } | { ok: false; message: string } | null
   >(null)
 
+  // Keep the form draft and connection check in sync when the active tenant changes elsewhere.
+  useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect
+    setTenantDraft(tenantId)
+    setTenantError(null)
+    setTestResult(null)
+  }, [tenantId])
+
   const saveTenant = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const normalized = tenantDraft.trim()
@@ -105,7 +113,7 @@ export function SettingsPage() {
       const elapsed = Math.round(performance.now() - startedAt)
       setTestResult({
         ok: true,
-        message: `Connected in ${elapsed} ms. Tenant ${summary.tenantId} has ${summary.statusCounts.PENDING} pending jobs.`,
+        message: `Connected in ${elapsed} ms · ${summary.statusCounts.PENDING} pending jobs.`,
       })
     } catch (error) {
       setTestResult({
@@ -119,18 +127,12 @@ export function SettingsPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader
-        title="Settings"
-        description="Client-side operator preferences. Server limits are discovered from the dashboard summary."
-      />
+      <PageHeader title="Settings" />
 
       <div className="grid max-w-5xl gap-4 xl:grid-cols-2">
         <Card>
           <CardHeader>
             <CardTitle>Tenant</CardTitle>
-            <CardDescription>
-              Every API request sends this value as <span className="font-mono">X-Tenant-Id</span>.
-            </CardDescription>
           </CardHeader>
           <CardContent>
             <form onSubmit={saveTenant} className="space-y-3">
@@ -158,10 +160,6 @@ export function SettingsPage() {
                     {tenantError}
                   </p>
                 ) : null}
-                <p className="text-xs text-muted-foreground">
-                  The tenant header is an API boundary, not authentication. This dashboard is intended
-                  for trusted internal networks.
-                </p>
               </div>
             </form>
             {recentTenants.length > 0 ? (
@@ -195,14 +193,10 @@ export function SettingsPage() {
         <Card>
           <CardHeader>
             <CardTitle>Refresh</CardTitle>
-            <CardDescription>Polling pauses while the browser tab is hidden.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="flex items-center justify-between gap-4">
-              <div className="space-y-0.5">
-                <Label htmlFor="settings-auto-refresh">Auto-refresh</Label>
-                <p className="text-xs text-muted-foreground">Keep dashboard and lists current.</p>
-              </div>
+              <Label htmlFor="settings-auto-refresh">Auto-refresh</Label>
               <Switch
                 id="settings-auto-refresh"
                 checked={autoRefresh}
@@ -234,9 +228,6 @@ export function SettingsPage() {
                   ))}
                 </SelectContent>
               </Select>
-              <p className="text-xs text-muted-foreground">
-                Job detail polls every 3 seconds while a job is active, regardless of this interval.
-              </p>
             </div>
           </CardContent>
         </Card>
@@ -244,7 +235,6 @@ export function SettingsPage() {
         <Card>
           <CardHeader>
             <CardTitle>Appearance</CardTitle>
-            <CardDescription>Theme is stored locally and applied before the app renders.</CardDescription>
           </CardHeader>
           <CardContent>
             <RadioGroup
@@ -266,16 +256,12 @@ export function SettingsPage() {
                 )
               })}
             </RadioGroup>
-            <p className="mt-3 text-xs text-muted-foreground">
-              The theme uses the shadcn neutral palette with minimal semantic accents for job status.
-            </p>
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader>
             <CardTitle>Connection</CardTitle>
-            <CardDescription>Verify the API and tenant header with a summary read.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="flex items-center gap-2">
@@ -304,7 +290,6 @@ export function SettingsPage() {
         <Card>
           <CardHeader>
             <CardTitle>Developer links</CardTitle>
-            <CardDescription>System-wide tools, not tenant-scoped views.</CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-1">
             <Button
@@ -343,7 +328,6 @@ export function SettingsPage() {
         <Card>
           <CardHeader>
             <CardTitle>Reset</CardTitle>
-            <CardDescription>Restore tenant, refresh, and list preferences to defaults.</CardDescription>
           </CardHeader>
           <CardContent>
             <AlertDialog>
@@ -356,7 +340,7 @@ export function SettingsPage() {
                   <AlertDialogTitle>Reset all dashboard settings?</AlertDialogTitle>
                   <AlertDialogDescription>
                     Tenant returns to <span className="font-mono text-xs">tenant-a</span>, recent
-                    tenants are cleared, and auto-refresh returns to the default. Theme is not changed.
+                    tenants are cleared, and refresh settings return to defaults. Theme is unchanged.
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
@@ -364,6 +348,9 @@ export function SettingsPage() {
                   <AlertDialogAction
                     onClick={() => {
                       resetSettings()
+                      setTenantDraft(DEFAULT_TENANT)
+                      setTenantError(null)
+                      setTestResult(null)
                       toast.success("Settings reset")
                     }}
                   >

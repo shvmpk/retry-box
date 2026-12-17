@@ -20,8 +20,7 @@ describe("ThemeToggle", () => {
 
     await user.click(screen.getByRole("button", { name: /change theme/i }))
 
-    expect(await screen.findByText("Appearance")).toBeInTheDocument()
-    expect(screen.getByRole("menuitemradio", { name: "Dark" })).toBeInTheDocument()
+    expect(await screen.findByRole("menuitemradio", { name: "Dark" })).toBeInTheDocument()
     expect(screen.getByRole("menuitemradio", { name: "Light" })).toBeInTheDocument()
     expect(screen.getByRole("menuitemradio", { name: "System" })).toBeInTheDocument()
   })

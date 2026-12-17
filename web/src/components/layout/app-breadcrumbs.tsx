@@ -10,9 +10,10 @@ import {
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb"
 import { shortId } from "@/lib/format"
+import { jobListReturnPath } from "@/lib/navigation"
 
 function useBreadcrumbs() {
-  const { pathname } = useLocation()
+  const { pathname, state } = useLocation()
   if (pathname === "/settings") {
     return [{ label: "Settings", current: true }]
   }
@@ -21,7 +22,7 @@ function useBreadcrumbs() {
   }
   if (pathname.startsWith("/jobs/")) {
     return [
-      { label: "Jobs", current: false, to: "/jobs" },
+      { label: "Jobs", current: false, to: jobListReturnPath(state) },
       { label: `Job ${shortId(pathname.split("/")[2] ?? "")}`, current: true },
     ]
   }

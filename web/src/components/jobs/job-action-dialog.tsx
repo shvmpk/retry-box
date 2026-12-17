@@ -84,9 +84,8 @@ export function JobActionDialog({
             {isCancel ? (
               isRunning ? (
                 <>
-                  Job <span className="font-mono text-xs">{job?.id}</span> is running. Cancellation is
-                  cooperative: the worker is asked to stop at its next heartbeat, and the job may still
-                  finish if it completes first.
+                  Job <span className="font-mono text-xs">{job?.id}</span> is running. The worker will
+                  stop at its next heartbeat; the job may still complete first.
                 </>
               ) : (
                 <>
@@ -97,7 +96,7 @@ export function JobActionDialog({
             ) : (
               <>
                 Job <span className="font-mono text-xs">{job?.id}</span> will return to PENDING with an
-                extended attempt budget. Attempt and event history is preserved.
+                extended attempt budget. History is preserved.
               </>
             )}
           </AlertDialogDescription>

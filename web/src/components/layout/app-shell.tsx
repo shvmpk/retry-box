@@ -29,10 +29,11 @@ export function AppShell() {
               <Button
                 size="sm"
                 onClick={() => setSubmitDialogOpen(true)}
-                className="hidden sm:inline-flex"
+                aria-label="Submit job"
+                className="px-2 has-data-[icon=inline-start]:pl-2 sm:px-2.5 sm:has-data-[icon=inline-start]:pl-1.5"
               >
                 <PlusIcon data-icon="inline-start" />
-                Submit job
+                <span className="hidden sm:inline">Submit job</span>
               </Button>
               <ThemeToggle />
             </div>

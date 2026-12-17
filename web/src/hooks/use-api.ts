@@ -112,7 +112,10 @@ export function useJobEvents(id: string | undefined, enabled: boolean, pollMs = 
 }
 
 export function useReadiness() {
-  return usePolledResource((signal) => checkReadiness("", signal), [], { intervalMs: 10_000 })
+  const autoRefresh = useAppStore((state) => state.autoRefresh)
+  return usePolledResource((signal) => checkReadiness("", signal), [], {
+    intervalMs: autoRefresh ? 10_000 : 0,
+  })
 }
 
 export function useLimits() {

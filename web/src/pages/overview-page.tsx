@@ -26,10 +26,8 @@ import {
   useRecentJobs,
 } from "@/hooks/use-api"
 import { formatAgeSeconds, formatNumber, formatRelative } from "@/lib/format"
-import { useAppStore } from "@/stores/app-store"
 
 export function OverviewPage() {
-  const tenantId = useAppStore((state) => state.tenantId)
   const [rangeHours, setRangeHours] = useState(24)
   const summary = useDashboardSummary()
   const activity = useDashboardActivity(rangeHours)
@@ -58,12 +56,6 @@ export function OverviewPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Overview"
-        description={
-          <>
-            Tenant-scoped inventory, due backlog, and lifecycle activity for{" "}
-            <span className="font-mono text-foreground">{tenantId}</span>.
-          </>
-        }
         actions={
           <div className="flex items-center gap-2">
             <span className="hidden text-xs text-muted-foreground sm:inline">
@@ -100,7 +92,6 @@ export function OverviewPage() {
           <StatCard
             label="Running"
             value={formatNumber(summaryData.statusCounts.RUNNING)}
-            hint="Executing now"
             icon={LoaderCircleIcon}
             href="/jobs?status=RUNNING"
           />
@@ -150,7 +141,7 @@ export function OverviewPage() {
             <Card>
               <CardHeader>
                 <CardTitle>Activity</CardTitle>
-                <CardDescription>Lifecycle events in hourly UTC buckets.</CardDescription>
+                <CardDescription>Hourly buckets · local time.</CardDescription>
               </CardHeader>
               <CardContent>
                 <ErrorState error={activity.error} onRetry={() => void activity.refresh()} title="Activity unavailable" />
@@ -160,7 +151,7 @@ export function OverviewPage() {
             <Card>
               <CardHeader>
                 <CardTitle>Activity</CardTitle>
-                <CardDescription>Lifecycle events in hourly UTC buckets.</CardDescription>
+                <CardDescription>Hourly buckets · local time.</CardDescription>
               </CardHeader>
               <CardContent>
                 <Skeleton className="h-64 w-full" />
@@ -175,7 +166,7 @@ export function OverviewPage() {
             <Card>
               <CardHeader>
                 <CardTitle>Operations</CardTitle>
-                <CardDescription>Backlog and windowed metrics.</CardDescription>
+                <CardDescription>Last 24 hours.</CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
                 <Skeleton className="h-5 w-full" />
@@ -195,7 +186,6 @@ export function OverviewPage() {
             <Card>
               <CardHeader>
                 <CardTitle>Recent jobs</CardTitle>
-                <CardDescription>Latest submissions for the current tenant.</CardDescription>
               </CardHeader>
               <CardContent>
                 <ErrorState
@@ -209,7 +199,6 @@ export function OverviewPage() {
             <Card>
               <CardHeader>
                 <CardTitle>Recent jobs</CardTitle>
-                <CardDescription>Latest submissions for the current tenant.</CardDescription>
               </CardHeader>
               <CardContent className="px-0">
                 <LoadingRows rows={5} />
@@ -222,7 +211,6 @@ export function OverviewPage() {
             readiness={readiness.data ?? "unknown"}
             checkedAt={readiness.updatedAt}
             apiOrigin={typeof window === "undefined" ? "" : window.location.origin}
-            tenantId={tenantId}
           />
         </div>
       </div>
