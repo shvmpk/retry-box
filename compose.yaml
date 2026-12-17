@@ -49,6 +49,9 @@ services:
       RETRYBOX_RABBIT_PASSWORD: retrybox
       RETRYBOX_WORKER_ENABLED: "false"
       RETRYBOX_MESSAGING_ENABLED: "true"
+      RETRYBOX_ALLOWED_TENANTS: demo
+      RETRYBOX_DEMO_ENABLED: "true"
+      RETRYBOX_DEMO_TENANT: demo
     ports:
       - "8080:8080"
     depends_on:
@@ -81,6 +84,9 @@ services:
       RETRYBOX_RABBIT_PASSWORD: retrybox
       RETRYBOX_WORKER_ENABLED: "true"
       RETRYBOX_MESSAGING_ENABLED: "true"
+      RETRYBOX_ALLOWED_TENANTS: demo
+      RETRYBOX_DEMO_ENABLED: "true"
+      RETRYBOX_DEMO_TENANT: demo
     depends_on:
       postgres:
         condition: service_healthy
