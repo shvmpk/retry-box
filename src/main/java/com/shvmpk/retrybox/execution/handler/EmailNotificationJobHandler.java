@@ -1,5 +1,6 @@
 package com.shvmpk.retrybox.execution.handler;
 
+import com.shvmpk.retrybox.execution.DemoExecutionPolicy;
 import com.shvmpk.retrybox.execution.JobExecutionContext;
 import com.shvmpk.retrybox.execution.JobHandler;
 import com.shvmpk.retrybox.job.domain.JobType;
@@ -21,6 +22,12 @@ import tools.jackson.databind.JsonNode;
 public class EmailNotificationJobHandler implements JobHandler {
 
     private static final Logger log = LoggerFactory.getLogger(EmailNotificationJobHandler.class);
+
+    private final DemoExecutionPolicy demoExecutionPolicy;
+
+    public EmailNotificationJobHandler(DemoExecutionPolicy demoExecutionPolicy) {
+        this.demoExecutionPolicy = demoExecutionPolicy;
+    }
     private static final Pattern EMAIL_ADDRESS = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
 
     @Override
@@ -29,7 +36,7 @@ public class EmailNotificationJobHandler implements JobHandler {
     }
 
     @Override
-    public void handle(JobExecutionContext context) {
+    public void handle(JobExecutionContext context) throws InterruptedException {
         JsonNode payload = JsonPayloads.requireObject(context.payload());
         String recipient = JsonPayloads.requireText(payload, "recipient");
         if (!EMAIL_ADDRESS.matcher(recipient).matches()) {
@@ -39,6 +46,7 @@ public class EmailNotificationJobHandler implements JobHandler {
         String template = JsonPayloads.optionalText(payload, "template", "default");
 
         context.checkCancellation();
+        demoExecutionPolicy.simulate(context);
 
         log.atInfo()
                 .addKeyValue("jobId", context.jobId())

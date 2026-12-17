@@ -118,7 +118,8 @@ class JobNotificationPublisherTest {
                         messaging.publishMaxBackoff(),
                         messaging.consumerPrefetch(),
                         messaging.consumerRetryDelay(),
-                        messaging.consumerMaxRetries()));
+                        messaging.consumerMaxRetries()),
+                defaults.demo());
         publisher = new JobNotificationPublisher(rabbitTemplate, properties);
 
         when(rabbitTemplate.convertAndSend(any(), any(), any(), any())).thenReturn(settlement);

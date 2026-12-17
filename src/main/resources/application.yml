@@ -99,6 +99,9 @@ retrybox:
     sweep-interval: 10s
     retry-sweep-interval: 2s
     batch-size: 50
+  demo:
+    enabled: ${RETRYBOX_DEMO_ENABLED:false}
+    tenant: ${RETRYBOX_DEMO_TENANT:demo}
   messaging:
     enabled: ${RETRYBOX_MESSAGING_ENABLED:true}
     outbox-poll-interval: 500ms

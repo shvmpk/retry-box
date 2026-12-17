@@ -35,12 +35,31 @@ public final class TestProperties {
                         Duration.ofMinutes(1),
                         16,
                         Duration.ofSeconds(5),
-                        120));
+                        120),
+                new RetryBoxProperties.Demo(false, "demo"));
     }
 
     public static RetryBoxProperties withRetry(RetryBoxProperties.Retry retry) {
         RetryBoxProperties base = defaults();
         return new RetryBoxProperties(
-                base.worker(), retry, base.admission(), base.tenants(), base.recovery(), base.messaging());
+                base.worker(),
+                retry,
+                base.admission(),
+                base.tenants(),
+                base.recovery(),
+                base.messaging(),
+                base.demo());
+    }
+
+    public static RetryBoxProperties withDemo(RetryBoxProperties.Demo demo) {
+        RetryBoxProperties base = defaults();
+        return new RetryBoxProperties(
+                base.worker(),
+                base.retry(),
+                base.admission(),
+                base.tenants(),
+                base.recovery(),
+                base.messaging(),
+                demo);
     }
 }

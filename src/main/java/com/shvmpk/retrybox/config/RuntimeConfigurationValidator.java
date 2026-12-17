@@ -50,6 +50,18 @@ public class RuntimeConfigurationValidator {
             }
         }
 
+        RetryBoxProperties.Demo demo = properties.demo();
+        if (demo == null) {
+            throw new IllegalStateException("retrybox.demo must be configured");
+        }
+        if (demo.tenant() == null || !TENANT_ID.matcher(demo.tenant()).matches()) {
+            throw new IllegalStateException("retrybox.demo.tenant must be a valid tenant id");
+        }
+        if (demo.enabled() && !tenants.allowed().contains(demo.tenant())) {
+            throw new IllegalStateException(
+                    "retrybox.demo.tenant must be included in retrybox.tenants.allowed when retrybox.demo.enabled is true");
+        }
+
         RetryBoxProperties.Retry retry = properties.retry();
         requirePositive(retry.initialDelay(), "retrybox.retry.initial-delay");
         requirePositive(retry.maxDelay(), "retrybox.retry.max-delay");

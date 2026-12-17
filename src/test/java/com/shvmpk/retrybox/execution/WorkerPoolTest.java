@@ -69,6 +69,7 @@ class WorkerPoolTest {
                 defaults.admission(),
                 defaults.tenants(),
                 defaults.recovery(),
-                defaults.messaging());
+                defaults.messaging(),
+                defaults.demo());
     }
 }

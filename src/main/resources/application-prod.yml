@@ -1,3 +1,7 @@
+retrybox:
+  demo:
+    enabled: false
+
 springdoc:
   api-docs:
     enabled: false

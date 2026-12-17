@@ -20,7 +20,8 @@ public record RetryBoxProperties(
         @Valid @NotNull Admission admission,
         @Valid @NotNull Tenants tenants,
         @Valid @NotNull Recovery recovery,
-        @Valid @NotNull Messaging messaging) {
+        @Valid @NotNull Messaging messaging,
+        @Valid @NotNull Demo demo) {
 
     public record Worker(
             boolean enabled,
@@ -98,6 +99,16 @@ public record RetryBoxProperties(
             @NotNull Duration sweepInterval,
             @NotNull Duration retrySweepInterval,
             @Min(1) int batchSize) {}
+
+    /**
+     * Opt-in demonstration mode. Disabled by default and in production; local compose turns it on
+     * for the configured demo tenant.
+     */
+    public record Demo(boolean enabled, String tenant) {
+        public Demo {
+            tenant = tenant == null ? null : tenant.trim();
+        }
+    }
 
     public record Messaging(
             boolean enabled,

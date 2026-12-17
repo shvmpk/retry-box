@@ -49,7 +49,8 @@ class RuntimeConfigurationValidatorTest {
                 defaults.admission(),
                 new RetryBoxProperties.Tenants(java.util.List.of()),
                 defaults.recovery(),
-                defaults.messaging());
+                defaults.messaging(),
+                defaults.demo());
 
         assertThatThrownBy(() -> new RuntimeConfigurationValidator(properties).validate())
                 .isInstanceOf(IllegalStateException.class)
@@ -65,11 +66,41 @@ class RuntimeConfigurationValidatorTest {
                 defaults.admission(),
                 new RetryBoxProperties.Tenants(java.util.List.of("good", "bad tenant")),
                 defaults.recovery(),
-                defaults.messaging());
+                defaults.messaging(),
+                defaults.demo());
 
         assertThatThrownBy(() -> new RuntimeConfigurationValidator(properties).validate())
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("invalid tenant id");
+    }
+
+    @Test
+    void acceptsEnabledDemoModeForAnAllowedTenant() {
+        RetryBoxProperties properties =
+                TestProperties.withDemo(new RetryBoxProperties.Demo(true, "demo"));
+
+        assertThatCode(() -> new RuntimeConfigurationValidator(properties).validate())
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void rejectsEnabledDemoModeForTenantOutsideAllowlist() {
+        RetryBoxProperties properties =
+                TestProperties.withDemo(new RetryBoxProperties.Demo(true, "ops"));
+
+        assertThatThrownBy(() -> new RuntimeConfigurationValidator(properties).validate())
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("retrybox.demo.tenant");
+    }
+
+    @Test
+    void rejectsInvalidDemoTenantIdEvenWhenDisabled() {
+        RetryBoxProperties properties =
+                TestProperties.withDemo(new RetryBoxProperties.Demo(false, "bad tenant"));
+
+        assertThatThrownBy(() -> new RuntimeConfigurationValidator(properties).validate())
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("retrybox.demo.tenant");
     }
 
     private static RetryBoxProperties propertiesWithPolicy(
