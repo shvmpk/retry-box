@@ -1,25 +1,3 @@
-import type { JobType } from "@/types/api"
-
-export const PAYLOAD_TEMPLATES: Record<JobType, Record<string, unknown>> = {
-  EMAIL_NOTIFICATION: {
-    recipient: "user@example.com",
-    subject: "Welcome",
-    template: "default",
-  },
-  REPORT_GENERATION: {
-    reportId: "report-2026-12",
-    format: "PDF",
-  },
-  FILE_PROCESSING: {
-    fileId: "file-123",
-    operation: "INDEX",
-  },
-}
-
-export function templateText(type: JobType): string {
-  return JSON.stringify(PAYLOAD_TEMPLATES[type], null, 2)
-}
-
 export function isUuid(value: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
     value.trim(),

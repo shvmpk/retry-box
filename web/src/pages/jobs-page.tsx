@@ -13,14 +13,16 @@ import { PaginationBar } from "@/components/jobs/pagination-bar"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
+import { useDeploymentConfig } from "@/components/layout/deployment-config-context"
 import { useDashboardSummary, useJobs } from "@/hooks/use-api"
 import { useAppStore } from "@/stores/app-store"
 import type { Job, JobStatus, JobType } from "@/types/api"
-import { JOB_STATUSES, JOB_TYPES } from "@/types/api"
+import { JOB_STATUSES } from "@/types/api"
 
 const PAGE_SIZES = [10, 20, 50, 100]
 
 export function JobsPage() {
+  const config = useDeploymentConfig()
   const [searchParams, setSearchParams] = useSearchParams()
   const navigate = useNavigate()
   const location = useLocation()
@@ -31,7 +33,9 @@ export function JobsPage() {
   const status = JOB_STATUSES.includes(statusParam as JobStatus)
     ? (statusParam as JobStatus)
     : undefined
-  const type = JOB_TYPES.includes(typeParam as JobType) ? (typeParam as JobType) : undefined
+  const type = config.jobTypes.some((jobType) => jobType.type === typeParam)
+    ? (typeParam as JobType)
+    : undefined
   const rawPage = Number.parseInt(searchParams.get("page") ?? "0", 10)
   const rawSize = Number.parseInt(searchParams.get("size") ?? "20", 10)
   const page = Number.isFinite(rawPage) && rawPage >= 0 ? rawPage : 0

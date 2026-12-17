@@ -4,7 +4,7 @@ import { Link } from "react-router-dom"
 import { EmptyState } from "@/components/common/empty-state"
 import { TimeAgo } from "@/components/common/time-ago"
 import { JobStatusBadge } from "@/components/jobs/job-status-badge"
-import { jobTypeShortLabel } from "@/lib/job-type"
+import { useDeploymentConfig } from "@/components/layout/deployment-config-context"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -22,9 +22,11 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { shortId } from "@/lib/format"
+import { jobTypeLabel } from "@/lib/job-type"
 import type { Job } from "@/types/api"
 
 export function RecentJobs({ jobs }: { jobs: Job[] }) {
+  const config = useDeploymentConfig()
   return (
     <Card>
       <CardHeader>
@@ -65,7 +67,7 @@ export function RecentJobs({ jobs }: { jobs: Job[] }) {
                     </Link>
                   </TableCell>
                   <TableCell className="text-muted-foreground">
-                    {jobTypeShortLabel(job.type)}
+                    {jobTypeLabel(config, job.type)}
                   </TableCell>
                   <TableCell>
                     <JobStatusBadge status={job.status} />

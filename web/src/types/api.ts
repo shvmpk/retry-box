@@ -9,13 +9,7 @@ export const JOB_STATUSES = [
 
 export type JobStatus = (typeof JOB_STATUSES)[number]
 
-export const JOB_TYPES = [
-  "EMAIL_NOTIFICATION",
-  "REPORT_GENERATION",
-  "FILE_PROCESSING",
-] as const
-
-export type JobType = (typeof JOB_TYPES)[number]
+export type JobType = "EMAIL_NOTIFICATION" | "REPORT_GENERATION" | "FILE_PROCESSING"
 
 export const ATTEMPT_OUTCOMES = [
   "SUCCEEDED",

@@ -1,7 +1,8 @@
 import { FileCogIcon, FileTextIcon, MailIcon } from "lucide-react"
 import type { LucideIcon } from "lucide-react"
 
-import { TYPE_META } from "@/lib/job-type"
+import { useDeploymentConfig } from "@/components/layout/deployment-config-context"
+import { jobTypeLabel } from "@/lib/job-type"
 import { cn } from "cn"
 import type { JobType } from "@/types/api"
 
@@ -12,16 +13,17 @@ const TYPE_ICONS: Record<JobType, LucideIcon> = {
 }
 
 export function JobTypeIcon({ type, className }: { type: JobType; className?: string }) {
-  const Icon = TYPE_ICONS[type]
+  const Icon = TYPE_ICONS[type] ?? FileCogIcon
   return <Icon aria-hidden="true" className={cn("size-4 text-muted-foreground", className)} />
 }
 
 export function JobTypeLabel({ type, className }: { type: JobType; className?: string }) {
-  const Icon = TYPE_ICONS[type]
+  const config = useDeploymentConfig()
+  const Icon = TYPE_ICONS[type] ?? FileCogIcon
   return (
     <span className={cn("inline-flex items-center gap-1.5 whitespace-nowrap", className)}>
       <Icon aria-hidden="true" className="size-4 text-muted-foreground" />
-      {TYPE_META[type].label}
+      {jobTypeLabel(config, type)}
     </span>
   )
 }

@@ -3,6 +3,7 @@ import { useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { toast } from "sonner"
 
+import { useOptionalDeploymentConfig } from "@/components/layout/deployment-config-context"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
@@ -25,23 +26,11 @@ import {
 import { Textarea } from "@/components/ui/textarea"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useApiClient } from "@/hooks/use-api"
-import { usePolledResource } from "@/hooks/use-polled-resource"
 import { ApiError } from "@/lib/api"
 import { formatBytes } from "@/lib/format"
-import { formatJson, parsePayload, payloadByteSize, templateText } from "@/lib/job-payload"
+import { formatJson, parsePayload, payloadByteSize } from "@/lib/job-payload"
 import { useAppStore } from "@/stores/app-store"
-import type { JobType, SubmitJobInput } from "@/types/api"
-import { JOB_TYPES } from "@/types/api"
-
-const JOB_TYPE_ITEMS = [
-  { value: "EMAIL_NOTIFICATION", label: "Email notification" },
-  { value: "REPORT_GENERATION", label: "Report generation" },
-  { value: "FILE_PROCESSING", label: "File processing" },
-]
-
-const DEFAULT_MAX_ATTEMPTS = 20
-const DEFAULT_MAX_PAYLOAD_BYTES = 65536
-const DEFAULT_PRIORITY_MAX = 1000
+import type { DeploymentConfig, JobType, SubmitJobInput } from "@/types/api"
 
 function toLocalDateTimeInput(date: Date): string {
   const pad = (value: number) => String(value).padStart(2, "0")
@@ -65,25 +54,57 @@ export function SubmitJobDialog() {
 }
 
 function SubmitJobForm({ onClose }: { onClose: () => void }) {
+  const config = useOptionalDeploymentConfig()
+  if (!config || config.jobTypes.length === 0) {
+    return <ConfigurationUnavailable />
+  }
+  return <ConfiguredSubmitJobForm config={config} onClose={onClose} />
+}
+
+function ConfigurationUnavailable() {
+  return (
+    <div className="grid gap-4">
+      <Alert variant="destructive">
+        <AlertCircleIcon />
+        <AlertTitle>Deployment configuration unavailable</AlertTitle>
+        <AlertDescription>
+          Job types and submission limits could not be loaded. Submission is disabled until the
+          deployment configuration is available.
+        </AlertDescription>
+      </Alert>
+      <DialogFooter>
+        <DialogClose render={<Button type="button" variant="outline" />}>Close</DialogClose>
+        <Button type="button" disabled>
+          <PlusIcon data-icon="inline-start" />
+          Submit job
+        </Button>
+      </DialogFooter>
+    </div>
+  )
+}
+
+function ConfiguredSubmitJobForm({
+  config,
+  onClose,
+}: {
+  config: DeploymentConfig
+  onClose: () => void
+}) {
   const api = useApiClient()
   const navigate = useNavigate()
+  const { maxAttempts: maxAttemptsLimit, maxPayloadBytes, priorityMax } = config.limits
 
-  const summary = usePolledResource((signal) => api.summary(signal), [api], { intervalMs: 0 })
-  const limits = summary.data?.limits
-  const maxAttemptsLimit = limits?.maxAttempts ?? DEFAULT_MAX_ATTEMPTS
-  const maxPayloadBytes = limits?.maxPayloadBytes ?? DEFAULT_MAX_PAYLOAD_BYTES
-  const priorityMax = limits?.priorityMax ?? DEFAULT_PRIORITY_MAX
-
-  const [type, setType] = useState<JobType>("EMAIL_NOTIFICATION")
-  const [payloads, setPayloads] = useState<Record<JobType, string>>(() => ({
-    EMAIL_NOTIFICATION: templateText("EMAIL_NOTIFICATION"),
-    REPORT_GENERATION: templateText("REPORT_GENERATION"),
-    FILE_PROCESSING: templateText("FILE_PROCESSING"),
-  }))
-  const payloadText = payloads[type]
+  const [type, setType] = useState<JobType>(() => config.jobTypes[0].type)
+  const typeConfig = config.jobTypes.find((item) => item.type === type) ?? config.jobTypes[0]
+  const [payloads, setPayloads] = useState<Record<string, string>>(() =>
+    Object.fromEntries(config.jobTypes.map((item) => [item.type, formatJson(item.template)])),
+  )
+  const payloadText = payloads[typeConfig.type] ?? formatJson(typeConfig.template)
   const setPayloadText = (value: string) =>
-    setPayloads((current) => ({ ...current, [type]: value }))
-  const [priority, setPriority] = useState("100")
+    setPayloads((current) => ({ ...current, [typeConfig.type]: value }))
+
+  const [priority, setPriority] = useState(() => String(config.jobTypes[0].defaultPriority))
+  const [priorityEdited, setPriorityEdited] = useState(false)
   const [maxAttempts, setMaxAttempts] = useState("")
   const [scheduledAt, setScheduledAt] = useState(() => toLocalDateTimeInput(new Date()))
   const [idempotencyKey, setIdempotencyKey] = useState("")
@@ -108,6 +129,12 @@ function SubmitJobForm({ onClose }: { onClose: () => void }) {
   const changeType = (next: JobType) => {
     setType(next)
     setFormError(null)
+    if (!priorityEdited) {
+      const nextConfig = config.jobTypes.find((item) => item.type === next)
+      if (nextConfig) {
+        setPriority(String(nextConfig.defaultPriority))
+      }
+    }
   }
 
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -133,7 +160,7 @@ function SubmitJobForm({ onClose }: { onClose: () => void }) {
     }
 
     const input: SubmitJobInput = {
-      type,
+      type: typeConfig.type,
       payload: parsed.payload as Record<string, unknown>,
       priority: priorityNumber,
     }
@@ -174,13 +201,13 @@ function SubmitJobForm({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <form onSubmit={submit} className="contents">
+    <form onSubmit={submit} noValidate className="contents">
       <div className="grid gap-4">
         <div className="space-y-2">
           <Label htmlFor="job-type">Job type</Label>
           <Select
-            value={type}
-            items={JOB_TYPE_ITEMS}
+            value={typeConfig.type}
+            items={config.jobTypes.map((item) => ({ value: item.type, label: item.label }))}
             onValueChange={(value) => {
               if (value) {
                 changeType(value as JobType)
@@ -191,13 +218,14 @@ function SubmitJobForm({ onClose }: { onClose: () => void }) {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {JOB_TYPES.map((jobType) => (
-                <SelectItem key={jobType} value={jobType}>
-                  {JOB_TYPE_ITEMS.find((item) => item.value === jobType)?.label}
+              {config.jobTypes.map((jobType) => (
+                <SelectItem key={jobType.type} value={jobType.type}>
+                  {jobType.label}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
+          <p className="text-xs text-muted-foreground">{typeConfig.description}</p>
         </div>
 
         <div className="space-y-2">
@@ -225,7 +253,7 @@ function SubmitJobForm({ onClose }: { onClose: () => void }) {
                 type="button"
                 variant="ghost"
                 size="xs"
-                onClick={() => setPayloadText(templateText(type))}
+                onClick={() => setPayloadText(formatJson(typeConfig.template))}
               >
                 Use template
               </Button>
@@ -257,7 +285,10 @@ function SubmitJobForm({ onClose }: { onClose: () => void }) {
               step={1}
               value={priority}
               aria-invalid={priorityInvalid}
-              onChange={(event) => setPriority(event.target.value)}
+              onChange={(event) => {
+                setPriority(event.target.value)
+                setPriorityEdited(true)
+              }}
             />
           </div>
           <div className="space-y-2">
@@ -268,7 +299,7 @@ function SubmitJobForm({ onClose }: { onClose: () => void }) {
               min={1}
               max={maxAttemptsLimit}
               step={1}
-              placeholder={`Type default (1–${maxAttemptsLimit})`}
+              placeholder={`Type default ${typeConfig.defaultMaxAttempts} · max ${maxAttemptsLimit}`}
               value={maxAttempts}
               aria-invalid={attemptsInvalid}
               onChange={(event) => setMaxAttempts(event.target.value)}

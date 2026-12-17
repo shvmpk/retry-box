@@ -13,17 +13,12 @@ import {
 } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { useDeploymentConfig } from "@/components/layout/deployment-config-context"
 import { isUuid } from "@/lib/job-payload"
 import { useAppStore } from "@/stores/app-store"
 import type { JobStatus, JobType } from "@/types/api"
-import { JOB_STATUSES, JOB_TYPES } from "@/types/api"
+import { JOB_STATUSES } from "@/types/api"
 import { statusLabel } from "@/lib/job-status"
-import { jobTypeLabel } from "@/lib/job-type"
-
-const TYPE_ITEMS = [
-  { value: "ALL", label: "All types" },
-  ...JOB_TYPES.map((type) => ({ value: type, label: jobTypeLabel(type) })),
-]
 
 export function JobsFilters({
   status,
@@ -40,6 +35,11 @@ export function JobsFilters({
   onTypeChange: (type: JobType | undefined) => void
   onOpenJobId: (id: string) => void
 }) {
+  const config = useDeploymentConfig()
+  const typeItems = [
+    { value: "ALL", label: "All types" },
+    ...config.jobTypes.map((jobType) => ({ value: jobType.type, label: jobType.label })),
+  ]
   const autoRefresh = useAppStore((state) => state.autoRefresh)
   const setAutoRefresh = useAppStore((state) => state.setAutoRefresh)
   const refreshIntervalMs = useAppStore((state) => state.refreshIntervalMs)
@@ -86,7 +86,7 @@ export function JobsFilters({
             </Label>
             <Select
               value={type ?? "ALL"}
-              items={TYPE_ITEMS}
+              items={typeItems}
               onValueChange={(value) => {
                 onTypeChange(!value || value === "ALL" ? undefined : (value as JobType))
               }}
@@ -95,7 +95,7 @@ export function JobsFilters({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {TYPE_ITEMS.map((item) => (
+                {typeItems.map((item) => (
                   <SelectItem key={item.value} value={item.value}>
                     {item.label}
                   </SelectItem>

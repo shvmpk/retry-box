@@ -5,7 +5,6 @@ import {
   isUuid,
   parsePayload,
   payloadByteSize,
-  templateText,
 } from "@/lib/job-payload"
 
 describe("parsePayload", () => {
@@ -21,16 +20,6 @@ describe("parsePayload", () => {
     expect(parsePayload("42").error).toBe("Payload must be a JSON object.")
     expect(parsePayload("[]").error).toBe("Payload must be a JSON object.")
     expect(parsePayload("null").error).toBe("Payload must be a JSON object.")
-  })
-})
-
-describe("templateText", () => {
-  it("pretty-prints a template that parses back to an object", () => {
-    for (const type of ["EMAIL_NOTIFICATION", "REPORT_GENERATION", "FILE_PROCESSING"] as const) {
-      const text = templateText(type)
-      expect(text).toContain("\n")
-      expect(parsePayload(text).error).toBeNull()
-    }
   })
 })
 
