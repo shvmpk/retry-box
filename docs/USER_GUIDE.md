@@ -61,16 +61,19 @@ Overview page in the main area.*
 
 ### 2.1 Sidebar
 
-The sidebar contains three groups:
+The sidebar lists navigation items and the submit action without group headings or a footer:
 
-| Area | Element | What it does |
-| --- | --- | --- |
-| Header | **RetryBox / Operations console** | Link back to the Overview page. When the sidebar is collapsed to icons, hovering the logo shows a `RetryBox` tooltip. |
-| **Operate** | **Overview** | Opens `/`. Highlighted when you are on the Overview page. |
-| **Operate** | **Jobs** | Opens `/jobs`. Stays highlighted on both the Jobs list and any Job detail page. |
-| **Operate** | **Settings** | Opens `/settings`. |
-| **Actions** | **+ Submit job** | Opens the same [Submit a job dialog](#5-submit-a-job-dialog) from any page. |
-| Footer | Disclaimer text | “Internal operations tool. The tenant header is an API boundary, not authentication.” Hidden while the sidebar is collapsed. |
+| Element | What it does |
+| --- | --- |
+| Header **RetryBox** | Link back to the Overview page. When the sidebar is collapsed to icons, hovering the logo shows a `RetryBox` tooltip. The header shows only the product name. |
+| **Overview** | Opens `/`. Highlighted when you are on the Overview page. |
+| **Jobs** | Opens `/jobs`. Stays highlighted on both the Jobs list and any Job detail page. |
+| **Settings** | Opens `/settings`. |
+| **Submit job** | Opens the same [Submit a job dialog](#5-submit-a-job-dialog) from any page. |
+
+The sidebar has no footer disclaimer; the tenant boundary and internal-only notes live in the
+[Change tenant dialog](#tenant-switcher-and-change-tenant-dialog) and on the
+[Settings page](#7-settings-page).
 
 Use the **sidebar toggle** button (the panel icon at the far left of the top bar) to collapse or expand
 the sidebar. The collapsed rail shows only icons for Overview, Jobs, Settings, and Submit job; hovering
@@ -92,8 +95,9 @@ From left to right, the top bar contains:
    - Job detail: `Jobs` (link) › `Job <first 8 characters of ID>`
    - Settings: `Settings`
 3. **Tenant switcher** — shows the active tenant with a building icon and chevron.
-4. **+ Submit job** — opens the Submit a job dialog. This top-bar copy is hidden on very small
-   screens; use the sidebar **+ Submit job** action instead.
+4. **Submit job** — opens the Submit a job dialog. On very small screens it collapses to an icon-only
+   button with a plus icon; the button remains available and keeps the accessible label
+   “Submit job”.
 5. **Theme toggle** — sun or moon icon with accessible label “Change theme”.
 
 #### Tenant switcher and Change tenant dialog
@@ -119,9 +123,10 @@ dialog below.*
 | Dialog element | What it does |
 | --- | --- |
 | **Tenant ID** input | Accepts 1–64 letters, digits, hyphens, or underscores (`[A-Za-z0-9_-]{1,64}`). Surrounding whitespace is trimmed. |
-| Help text | Explains the format and reminds you the header is an API boundary, not authentication. |
 | **Cancel** or **X** | Closes the dialog without changing the tenant. |
 | **Switch tenant** | Validates the input, applies the tenant, closes the dialog, and returns you to the Overview page. An invalid value shows “Use 1–64 letters, digits, hyphens, or underscores.” and does not close the dialog. |
+
+The dialog has no extra description or help paragraph below the input.
 
 > **Switching tenant resets the view:** every count, list, job, and action is tenant-scoped. A job ID
 > that belongs to another tenant returns the “Job not found for this tenant” screen. Switching from the
@@ -131,8 +136,9 @@ dialog below.*
 
 The top-bar theme button (and the Appearance card on Settings) controls the same browser-local theme
 preference. Options are **Light**, **Dark**, and **System** (the default, which follows your operating
-system preference). A check mark shows the active choice. The theme is stored under the local-storage
-key `retrybox-theme` and is applied before the app renders, so there is no light flash on reload.
+system preference). A check mark shows the active choice, and the menu has no section heading. The
+theme is stored under the local-storage key `retrybox-theme` and is applied before the app renders, so
+there is no light flash on reload.
 
 ![Theme dropdown menu with Light, Dark, and System options](images/theme-menu.png)
 
@@ -162,8 +168,9 @@ These patterns appear throughout the console:
 - **Browser storage:** tenant, recent tenants, auto-refresh, and refresh interval are stored under
   `retrybox-settings`. Theme is stored separately under `retrybox-theme`. Both are local to the
   browser profile.
-- **Tooltips:** icon-only buttons (copy, refresh, collapse, generate key, etc.) have descriptive
-  tooltips and accessible labels.
+- **Tooltips:** icon-only buttons (copy, refresh, collapse, generate idempotency key, etc.) have
+  descriptive tooltips and accessible labels. For example, the submit dialog's dice button has the
+  tooltip “Generate random key” and the accessible label “Generate idempotency key”.
 
 ---
 
@@ -182,54 +189,55 @@ and Operations card, then Recent jobs and the System card.*
 
 | Element | Meaning / behavior |
 | --- | --- |
-| **Overview** title and description | “Tenant-scoped inventory, due backlog, and lifecycle activity for `<tenant>`.” The tenant ID is shown in monospace. |
+| **Overview** title | Page title only; there is no page description under it. |
 | **Updated …** | Relative time of the newest successful refresh among the summary, activity, and recent-jobs reads. It changes as automatic or manual refreshes complete. |
 | **Refresh dashboard** button (circular arrow) | Manually refreshes the summary, activity range, recent jobs, and readiness probe at once. The icon spins while any of those requests is in flight. Hovering shows the tooltip “Refresh dashboard”. |
 
 ### 3.2 Status cards
 
 Six equal cards appear in this order. Each card shows a label with icon, the current tenant-wide count
-in that state, a short hint, and is a clickable link to the Jobs list filtered to that status.
+in that state, an optional short hint, and is a clickable link to the Jobs list filtered to that
+status.
 
 | Card | Count shown | Hint | Click destination |
 | --- | --- | --- | --- |
 | **Pending** | Jobs waiting to be claimed (`PENDING`). | “No due backlog” when no pending job is past its scheduled time; otherwise “Oldest due `<age>` ago”. | `/jobs?status=PENDING` |
-| **Running** | Jobs currently executing (`RUNNING`). | “Executing now”. | `/jobs?status=RUNNING` |
-| **Retry wait** | Jobs waiting for a backoff delay (`RETRY_WAIT`). | “`N` retries in 24h” from the fixed 24-hour summary window. | `/jobs?status=RETRY_WAIT` |
+| **Running** | Jobs currently executing (`RUNNING`). | None. | `/jobs?status=RUNNING` |
+| **Retry wait** | Jobs waiting for a backoff delay (`RETRY_WAIT`). | “`N` retries in 24h” from the summary window. | `/jobs?status=RETRY_WAIT` |
 | **Dead** | Jobs that exhausted their attempt budget (`DEAD`). | “`N` in last 24h”. | `/jobs?status=DEAD` |
 | **Completed** | Jobs that finished successfully (`COMPLETED`). | “`N` in last 24h”. | `/jobs?status=COMPLETED` |
 | **Cancelled** | Jobs cancelled before completion (`CANCELLED`). | “`N` in last 24h”. | `/jobs?status=CANCELLED` |
 
-> The card counts are the live current inventory. The hint counts for Retry wait, Dead, Completed,
-> and Cancelled always cover the last 24 hours, independent of the Activity range buttons below.
+> The card counts are the live current inventory. The window hints use the summary window in hours
+> (24 hours in the default configuration), independent of the Activity range buttons below.
 
 ### 3.3 Activity chart
 
-The **Activity** card shows lifecycle counts in hourly UTC buckets.
+The **Activity** card shows lifecycle counts in hourly buckets, with axis labels in local time.
 
 | Element | Meaning / behavior |
 | --- | --- |
 | Range buttons **6h / 24h / 7d** | Switch the chart window. **24h** is selected by default. The selected button is filled; the others are ghost buttons. Changing the range reloads activity for that window only; all other Overview cards keep their own windows. |
-| Subtitle | “Lifecycle events in hourly UTC buckets.” |
-| Plotted series | **Submitted** (solid area), **Completed** (solid area), and **Retried** (dashed line, representing retry scheduling). The legend below the chart labels Completed, Retried, and Submitted. Dead and Cancelled counts are shown in the status cards and Operations card instead. |
-| X axis | Bucket times formatted in your local timezone: hour labels for 6h and 24h, month and day for 7d. |
+| Subtitle | “Hourly buckets · local time.” |
+| Plotted series | **Submitted** (solid area), **Completed** (solid area), and **Retried** (dashed line, representing retry scheduling). The legend below the chart labels the three series. Dead and Cancelled counts are shown in the status cards and Operations card instead. |
+| X axis | Bucket times formatted in your browser's local timezone: hour labels for 6h and 24h, month and day for 7d. |
 | Y axis | Whole-number event counts for each hourly bucket. |
 | Hover tooltip | Hover a bucket to see the exact counts for the plotted series in that hour. |
-| Empty state | If there were no lifecycle events in the selected window, the card shows an inbox icon with “No activity in this window” and “Submit a job or widen the range to see lifecycle events.” |
+| Empty state | If there were no lifecycle events in the selected window, the card shows an inbox icon and “No activity in this window”. |
 
 ### 3.4 Operations card
 
-The **Operations** card summarizes backlog and the last 24 hours (its subtitle is “Backlog and last 24
-hours.” regardless of the chart's selected range).
+The **Operations** card summarizes backlog and the server's fixed summary window (its subtitle is
+“Last 24 hours.” in the default configuration). Each row shows only a metric label and value; there
+are no per-metric hints or generated-timestamp footer.
 
 | Metric | How to read it |
 | --- | --- |
-| **Oldest due pending** | Time since the earliest-due pending job became eligible. Shows **Nothing due** with the hint “No pending job is past its schedule” when no pending job is due. Otherwise the age is shown with the hint “Time since the earliest due job became eligible”. |
-| **Average attempt duration** | Average duration of attempts that finished in the last 24 hours, formatted in milliseconds, seconds, or minutes. Shows `—` if no attempts finished. Hint: “Attempts finished in the window”. |
-| **Retry rate** | `retries scheduled ÷ jobs submitted` over the last 24 hours, as a percentage with up to one decimal. Shows `—` when nothing was submitted. Hint: “`N` retries scheduled”. |
-| **Dead** | Jobs that became dead in the window. Hint: “Failures in the window”. |
-| **Cancelled** | Jobs cancelled in the window. Hint: “In the window”. |
-| **Generated … UTC** | The timestamp when the summary was generated, always labeled in UTC. |
+| **Oldest due pending** | Time since the earliest-due pending job became eligible. Shows **Nothing due** when no pending job is past its schedule. |
+| **Average attempt duration** | Average duration of attempts that finished in the window, formatted in milliseconds, seconds, or minutes. Shows `—` if no attempts finished. |
+| **Retry rate** | `retries scheduled ÷ jobs submitted` over the window, as a percentage with up to one decimal. Shows `—` when nothing was submitted. |
+| **Dead** | Jobs that became dead in the window. |
+| **Cancelled** | Jobs cancelled in the window. |
 
 ### 3.5 Recent jobs
 
@@ -242,7 +250,7 @@ The **Recent jobs** card lists the latest eight submissions for the current tena
 | Type column | Short type label: **Email**, **Report**, or **File**. |
 | Status column | Color-coded [status badge](#a-job-statuses). |
 | Created column | Relative submission time; hover for exact local and UTC time. |
-| Empty state | “No jobs yet” with “Submit a job to see it move through the lifecycle.” |
+| Empty state | An inbox icon and “No jobs yet” (no additional description). |
 
 ### 3.6 System card
 
@@ -250,10 +258,9 @@ The **System** card reports readiness and links to system-wide operator tools.
 
 | Element | Meaning / behavior |
 | --- | --- |
-| Readiness indicator | A colored dot and label polled every 10 seconds from `/actuator/health/readiness`:<br>• Green — **Readiness probe passing**, hint “API and database reachable”<br>• Red — **Readiness probe failing**, hint “Check the API and PostgreSQL”<br>• Gray — **Readiness unknown**, hint “No probe response yet” |
+| Readiness indicator | A colored dot and label polled every 10 seconds from `/actuator/health/readiness` while auto-refresh is on:<br>• Green — **API ready**<br>• Red — **API unavailable**<br>• Gray — **API status unknown** |
 | **Checked …** | Relative time of the last readiness check. |
 | **API origin** | The dashboard origin shown in monospace. The adjacent **Copy API origin** icon button copies it and shows the check icon, the tooltip “Copied”, and a toast. |
-| Scope note | “Tenant `<tenant>` · dashboard reads are tenant-scoped; infrastructure links are system-wide.” |
 | **Swagger UI** | Opens `/swagger-ui.html` in a new tab (unless Swagger UI is disabled, for example under the `prod` profile). |
 | **Prometheus metrics** | Opens `/actuator/prometheus` in a new tab. |
 | **RabbitMQ management** | Opens the RabbitMQ management UI at `http(s)://<current-host>:15672` in a new tab. |
@@ -269,8 +276,9 @@ The **System** card reports readiness and links to system-wide operator tools.
   screen under an alert titled **Showing the last successful snapshot** with **Retry**.
 - The Activity, Recent jobs, and other cards show their own error cards with a **Retry** button if
   their initial load fails.
-- Turning **Auto-refresh** off on the Jobs page or Settings page stops the periodic polls, but the
-  manual refresh buttons still work and readiness still checks every 10 seconds.
+- Turning **Auto-refresh** off on the Jobs page or Settings page stops every periodic poll, including
+  readiness checks, and disables the job-detail live stream. The manual refresh buttons still work;
+  **Refresh dashboard** on Overview refreshes the summary, activity, recent jobs, and readiness once.
 
 ---
 
@@ -288,7 +296,7 @@ rows per page and pagination at the bottom.*
 
 | Element | Meaning / behavior |
 | --- | --- |
-| **Jobs** title and description | “Every job for `<tenant>`. Filters and pagination are reflected in the URL.” |
+| **Jobs** title | Page title only; there is no page description under it. |
 | **Refresh** button (top-right circular arrow) | Refreshes the jobs table and the summary that supplies status-tab counts. Also spins during automatic or manual refreshes. Tooltip/accessible label: “Refresh”. |
 
 ### 4.2 Filter bar
@@ -312,9 +320,9 @@ pagination summary updates.*
 | Control | What it does |
 | --- | --- |
 | **Type** dropdown | Options: **All types**, **Email notification**, **Report generation**, **File processing**. Selecting a type sets `type` in the URL and resets to the first page. Status and type filters combine (`AND`). |
-| **Auto-refresh** switch | Shared with the Settings page and stored in local storage. When on, the label reads “every `<N>`s” using your configured interval and the list polls automatically. When off, polling stops and the job-detail live stream is also disabled; use the refresh buttons instead. |
+| **Auto-refresh** switch | Shared with the Settings page and stored in local storage. When on, the label reads “every `<N>`s” using your configured interval and the list polls automatically. When off, all polling (including readiness checks) stops and the job-detail live stream is also disabled; use the refresh buttons instead. |
 | **Open job by ID** input | Paste or type a full job UUID. The placeholder shows the shape `00000000-0000-…`. |
-| **Open** button (magnifier icon) | Validates the ID and navigates to `/jobs/<id>`. If the text is not a full UUID, an inline error under the form reads “Enter a full job UUID.” A valid but unknown or other-tenant ID opens the [Job not found screen](#8-not-found-empty-and-error-states). |
+| **Open** button (magnifier icon) | Validates the ID and navigates to `/jobs/<id>`, carrying the current Jobs path as the return path. If the text is not a full UUID, an inline error under the form reads “Enter a full job UUID.” A valid but unknown or other-tenant ID opens the [Job not found screen](#8-not-found-empty-and-error-states). |
 
 ### 4.3 Jobs table
 
@@ -329,7 +337,7 @@ below `lg`, Created hides below `md`, and Next run hides below `xl`.
 | **Attempts** | `attemptCount / maxAttempts`, right-aligned and tabular. For example `3/3` for a dead job that used all three attempts. |
 | **Priority** | The job's configured priority (0–1000). Lower numbers run first in database-polling mode; messaging mode delivers in FIFO order. See [Priority and ordering](#priority-and-ordering). |
 | **Created** | Relative time since submission; hover for the exact local and UTC time. |
-| **Next run** | For **Pending** and **Retry wait**: relative time until `nextExecutionAt` (the time the job becomes eligible), or “ago” if it is already due. For **Running**: when the current run started. For terminal jobs (**Completed**, **Dead**, **Cancelled**): `—`. |
+| **Next run** | For **Pending** and **Retry wait**: relative time until `nextExecutionAt` (the time the job becomes eligible), or “ago” if it is already due. For every other status, including **Running** and terminal jobs (**Completed**, **Dead**, **Cancelled**): `—`. |
 | **Actions** (`…`) | Opens the per-row actions menu described below. |
 
 #### Row actions menu
@@ -339,10 +347,13 @@ ID**, and adds state-appropriate actions:
 
 | Menu item | When it appears | What it does |
 | --- | --- | --- |
-| **View detail** | Always | Navigates to the job detail page. Clicking the short ID does the same. |
+| **View detail** | Always | Navigates to the job detail page, carrying the current filtered/paginated Jobs path as the return path. Clicking the short ID does the same. |
 | **Copy ID** | Always | Copies the full job UUID to the clipboard and shows a success toast. |
-| **Cancel job** | For every non-terminal job: Pending, Running, Retry wait | Opens the [Cancel dialog](#66-cancelling-a-job). Destructive styling; it is separated from the items above by a divider. |
+| **Cancel job** | For Pending, Retry wait, and Running jobs, except Running jobs whose cancellation has already been requested (`cancelRequestedAt` is set). | Opens the [Cancel dialog](#66-cancelling-a-job). Destructive styling; it is separated from the items above by a divider. |
 | **Retry job** | Only for Dead jobs | Opens the [Retry dialog](#67-retrying-a-dead-job). |
+
+A Running job with a cancellation request pending, and every Completed or Cancelled job, shows only
+**View detail** and **Copy ID**.
 
 ![Row actions menu open on a Dead job](images/jobs-row-actions.png)
 
@@ -365,13 +376,21 @@ The URL uses zero-based page indexes (`page=0` is the first page). If a refresh 
 leaves the current page beyond the last page, the page automatically moves back to the last valid
 page.
 
+#### Returning from job detail
+
+Opening a job from the Jobs table ID link, the row menu **View detail**, or **Open job by ID** stores
+the current `/jobs` path—including status, type, page, and page size—as router location state. The
+**Back to jobs** button and the **Jobs** breadcrumb link on the job detail page return to that exact
+filtered and paginated view. The path is validated and must start with `/jobs` or `/jobs?`; opening a
+job directly, reloading, or arriving from Overview returns to plain `/jobs`.
+
 ### 4.5 Empty states
 
 The Jobs card distinguishes two situations:
 
 - **This tenant has no jobs at all** — when no filters are active and the result is empty, the card
-  shows “No jobs for this tenant”, “Submit a job to start exercising the retry lifecycle.”, and a
-  **Submit job** button that opens the [Submit a job dialog](#5-submit-a-job-dialog).
+  shows an inbox icon, “No jobs for this tenant”, and a **Submit job** button that opens the
+  [Submit a job dialog](#5-submit-a-job-dialog). There is no extra description.
 
   ![Empty Jobs page for a tenant with no jobs](images/jobs-empty.png)
 
@@ -379,9 +398,9 @@ The Jobs card distinguishes two situations:
   job button in the middle of the card.*
 
 - **Filters match nothing** — when a status, type, or page filter is active and returns no jobs, the
-  card shows “No jobs match these filters”, “Try a different status or type, or clear the filters.”,
-  and a **Clear filters** button. **Clear filters** removes all URL query parameters (status, type,
-  page, and size), returning to the default All / All types / 20 per page / page 1 view.
+  card shows a search icon, “No jobs match these filters”, and a **Clear filters** button. There is
+  no extra description. **Clear filters** removes all URL query parameters (status, type, page, and
+  size), returning to the default All / All types / 20 per page / page 1 view.
 
   ![Jobs page showing the no-matching-jobs empty state](images/jobs-no-match.png)
 
@@ -402,9 +421,10 @@ The Jobs card distinguishes two situations:
 
 ## 5. Submit a job dialog
 
-Open the dialog with any **+ Submit job** button: the top bar, the sidebar Actions group, or the
-tenant-empty state on the Jobs page. The dialog is modal, can be closed with **Cancel**, the **X**
-button, or Escape, and resets its form each time it is reopened.
+Open the dialog with any **Submit job** button: the top bar (icon-only on very small screens), the
+sidebar, or the tenant-empty state on the Jobs page. The dialog is modal, can be closed with
+**Cancel**, the **X** button, or Escape, and resets its form each time it is reopened. While the
+dialog stays open, each job type keeps its own payload draft.
 
 ![Submit a job dialog over the Overview page](images/submit-job-dialog.png)
 
@@ -412,16 +432,15 @@ button, or Escape, and resets its form each time it is reopened.
 
 ### 5.1 Dialog header and job type
 
-- **Title:** “Submit a job”.
-- **Description:** “Jobs are validated by their handler and retried with exponential backoff. Priority
-  is recorded metadata; the FIFO outbox does not reorder deliveries.”
+- **Title:** “Submit a job”. There is no description or helper paragraph.
 - **Job type** dropdown (default **Email notification**):
   - **Email notification** (`EMAIL_NOTIFICATION`)
   - **Report generation** (`REPORT_GENERATION`)
   - **File processing** (`FILE_PROCESSING`)
 
-Changing the job type immediately loads that type's starter template into the Payload editor,
-replacing anything already typed there.
+Each job type keeps a separate payload draft. Changing the job type switches the Payload editor to that
+type's draft without overwriting drafts you already typed for other types. Each draft starts as that
+type's starter template when the dialog opens.
 
 ### 5.2 Payload editor
 
@@ -429,9 +448,9 @@ replacing anything already typed there.
 | --- | --- |
 | **Payload** textarea | JSON editor in a monospace font. Must contain a JSON **object** (not an array, string, number, or null). The payload is stored as data and is never evaluated by the dashboard. |
 | **Format JSON** button | Parses the current text and reformats it with 2-space indentation. If the text is not valid JSON, it leaves the text alone and shows a form error (“Payload must be valid JSON.” or a more specific parse message). |
-| **Use template** button | Replaces the editor with the starter object for the current job type:<br>• Email: `recipient`, `subject`, `template`<br>• Report: `reportId`, `format`<br>• File: `fileId`, `operation` |
+| **Use template** button | Replaces only the current job type's draft in the editor with that type's starter object, leaving the other types' drafts untouched:<br>• Email: `recipient`, `subject`, `template`<br>• Report: `reportId`, `format`<br>• File: `fileId`, `operation` |
 | Byte counter | Shows the compact JSON byte size against the allowed payload limit, e.g. `73 B / 64.0 KiB`. The size and counter turn destructive if the payload exceeds the limit. |
-| Validation | If the text is empty, invalid JSON, not an object, or too large, the editor is marked invalid, the submit button is disabled, and an error is shown on submit: “Payload is required.”, “Payload must be valid JSON.”, “Payload must be a JSON object.”, or “Payload exceeds the 64.0 KiB limit.” (limit discovered from the server summary, falling back to 64 KiB). |
+| Validation | If the text is empty, invalid JSON, not an object, or too large, the editor is marked invalid and **Submit job** is disabled. **Format JSON** reports JSON parse errors in the **Check the form** alert, and the byte counter turns destructive when the payload exceeds the limit (discovered from the server summary, falling back to 64 KiB). |
 
 ### 5.3 Submission options
 
@@ -441,17 +460,17 @@ replacing anything already typed there.
 | **Max attempts** | Blank; placeholder “Type default (1–20)” | Optional. Leave blank to use the per-type default from server retry policy. If provided, must be a whole number from 1 to the server's maximum allowed attempts (20 in the default configuration). Invalid input shows “Max attempts must be between 1 and 20.” |
 | **Scheduled at** | Current local date and time when the dialog opens, in `datetime-local` format | Interpreted in your local timezone and sent to the API as UTC. A time in the past makes the job immediately eligible. |
 | **Idempotency key** | Blank; maximum 128 characters | Optional. Reusing the same key with an identical request (type, canonical payload, priority, attempts, schedule, and schema version) returns the original job instead of creating a duplicate. Reusing a key with a different payload causes a conflict. |
-| **Generate idempotency key** button (dice icon) | — | Fills the field with a random UUID. Hover tooltip: “Generate a random key”. |
+| Generate key button (dice icon) | — | Icon-only button with accessible label “Generate idempotency key” that fills the field with a random UUID. Hover tooltip: “Generate random key”. |
 
 ### 5.4 Buttons, validation errors, and success
 
 | Element | Behavior |
 | --- | --- |
 | **Cancel** / **X** | Closes the dialog without submitting. |
-| **+ Submit job** | Sends `POST /api/jobs` with the `X-Tenant-Id` header and optional `Idempotency-Key`. Shows a spinner and is disabled while in flight. The button is also disabled while the payload is invalid or oversized. |
+| **Submit job** (plus icon) | Sends `POST /api/jobs` with the `X-Tenant-Id` header and optional `Idempotency-Key`. Shows a spinner and is disabled while in flight. The button is also disabled while the payload is invalid or oversized. |
 | **Check the form** alert | Red alert at the bottom of the form for client-side validation failures (payload, priority, max attempts, invalid scheduled time, or a malformed-JSON error from Format JSON). |
 | API error alert | Uses a specific title and message when the server rejects the request:<br>• 409 — **Idempotency conflict**: key already used with a different payload.<br>• 429 — **Admission limit exceeded**: tenant pending queue is full; includes “Retry after Ns” when the server sends `Retry-After`.<br>• 503 — **Service unavailable**: job store temporarily unavailable; includes `Retry-After` when present.<br>• Other responses — **Submission failed**, with the server detail and any field errors listed as `field: message`. |
-| Success toast | The dialog closes and a toast appears. For a new job: **Job accepted** with “Job `<first 8>` is queued for tenant `<tenant>`.” For an idempotent replay: **Existing job returned** with “The idempotency key matched an earlier submission.” Both include a **View job** action that opens the job detail page. |
+| Success toast | The dialog closes and a toast appears. For a new job: **Job accepted** with “Job `<first 8>` is queued.” For an idempotent replay: **Existing job returned** with “The idempotency key matched an earlier submission.” Both include a **View job** action that opens the job detail page. |
 
 ---
 
@@ -463,13 +482,15 @@ attempt history, and append-only event history, and provides cancel and retry ac
 
 ![Job detail page for a dead email notification job](images/job-detail.png)
 
-*Figure 14 — Dead job detail. The header summarizes status, live stream state, type, and schema; the
+*Figure 14 — Dead job detail. The header summarizes status, live stream state, and type; the
 red Last error alert precedes the Lifecycle card; tabs below show Payload, Attempts, and Events.*
 
 ### 6.1 Header actions and badges
 
-Above the title is a **← Back to jobs** button that returns to `/jobs`; the breadcrumb `Jobs` link
-does the same. The page title is `Job <first 8 characters of ID>`.
+Above the title is a **← Back to jobs** button; the **Jobs** breadcrumb link does the same. If you
+arrived from the Jobs list (including a filtered or paginated view, or **Open job by ID**), both return
+to that exact Jobs path; otherwise they return to `/jobs`. The page title is
+`Job <first 8 characters of ID>`.
 
 Under the title, these badges and labels appear left to right:
 
@@ -478,7 +499,6 @@ Under the title, these badges and labels appear left to right:
 | **Status badge** | The current job status with its icon and accent color (see [Status reference](#a-job-statuses)). |
 | **Stream indicator** | Shows the live-update connection state: **Connecting**, **Live**, **Reconnecting**, or **Polling**. Hovering gives a one-line explanation. If auto-refresh is off, the indicator is hidden. See [Live updates and polling fallback](#65-live-updates-and-polling-fallback). |
 | **Type label** | Icon and full type name, e.g. **Email notification**. |
-| **schema v1** | Payload schema version. |
 
 The header actions on the right adapt to the job state:
 
@@ -487,9 +507,9 @@ The header actions on the right adapt to the job state:
 | **Copy job ID** (icon button) | Always | Copies the full UUID (not just the short title ID); shows a check icon and toast. |
 | **Refresh** (icon button) | Always | Re-fetches the job, attempts, and events. Spins while refreshing. |
 | **Cancel job** (red button) | Pending or Retry wait | Opens the non-running [Cancel dialog](#66-cancelling-a-job). |
-| **Request cancellation** (outline button) | Running | Opens the cooperative [Request cancellation dialog](#66-cancelling-a-job). |
+| **Request cancellation** (outline button) | Running and no cancellation request yet (`cancelRequestedAt` not set) | Opens the cooperative [Request cancellation dialog](#66-cancelling-a-job). Hidden once a cancellation request is recorded. |
 | **Retry job** (dark button) | Dead | Opens the [Retry dialog](#67-retrying-a-dead-job). |
-| No cancel/retry button | Completed or Cancelled | Terminal states cannot be cancelled or retried from the dashboard. |
+| No cancel/retry button | Completed, Cancelled, or Running after a cancellation request | Terminal states cannot be cancelled or retried, and the request button is hidden once cancellation is already requested. |
 
 Two additional screenshots show how the page looks for other states:
 
@@ -501,9 +521,9 @@ default.*
 
 ![Running job detail with a cancellation requested alert](images/job-detail-running.png)
 
-*Figure 16 — A Running job after cancellation was requested. The **Cancellation requested** info
-alert appears above Lifecycle, Cancel requested shows a relative timestamp, Completed shows `—`, and
-the Request cancellation button remains available (repeating the request is idempotent).*
+*Figure 16 — A Running job after cancellation was requested. The **Cancellation requested** alert
+appears above Lifecycle, Cancel requested shows a relative timestamp, Completed shows `—`, and the
+Request cancellation button is hidden because a request is already recorded.*
 
 ### 6.2 Alerts
 
@@ -511,22 +531,22 @@ Up to three alerts can appear between the header and the Lifecycle card:
 
 | Alert | When it appears | Text / purpose |
 | --- | --- | --- |
-| **Cancellation requested** (neutral info alert) | Job is `RUNNING` and `cancelRequestedAt` is set. | “The worker was asked to stop at its next heartbeat. The job may still complete first. This page updates while the job is active.” |
+| **Cancellation requested** (neutral info alert) | Job is `RUNNING` and `cancelRequestedAt` is set. | “The worker will stop at its next heartbeat. The job may still complete first.” |
 | **Last error** (red alert) | The job has a non-empty `lastError`. | Displays the stored error message in monospace, for example `SMTP delivery timed out after 30000 ms` or `Object storage returned 503 SlowDown`. It remains visible for Dead jobs and Retry wait jobs until a later attempt clears it. |
 | **Showing the last successful snapshot** (red error state) | A background refresh failed while job data was already loaded. | Keeps the last loaded details visible and offers **Retry**. The error message explains what failed. |
 
 ### 6.3 Lifecycle card
 
-The **Lifecycle** card (“Timing and execution budget for this job.”) displays a grid of 12 read-only
-fields. Relative timestamps update as the page re-renders and show exact local/UTC values on hover;
-empty timestamps show `—`.
+The **Lifecycle** card has no description and displays a grid of 12 read-only fields. Relative
+timestamps update as the page re-renders and show exact local/UTC values on hover; empty timestamps
+show `—`.
 
 | Field | What it represents |
 | --- | --- |
 | **Created** | When the job was accepted and committed. |
 | **Started** | When the first attempt began (`startedAt`), or `—` if never claimed. |
 | **Completed** | When the job reached a terminal state (Completed, Dead, or Cancelled), or `—` while active. |
-| **Next execution** | When the job is next eligible to run (`nextExecutionAt`). |
+| **Next execution** | For Pending and Retry wait: relative time until `nextExecutionAt` (when the job is next eligible to run). Shows `—` for every other status, including Running and terminal jobs. |
 | **Attempts** | `attemptCount / maxAttempts`. A Dead job typically shows equal numbers, e.g. `3 / 3`; a retried job's max attempts has been extended. |
 | **Priority** | Configured priority 0–1000. |
 | **Payload schema** | Payload schema version, e.g. `v1`. |
@@ -545,14 +565,14 @@ Counts come from the loaded attempt and event lists. **Payload** is selected by 
 
 The default tab shows a **Payload** card with:
 
-- Subtitle `Schema v1 · <size>` using the formatted compact byte size (for example `129 B`).
+- Subtitle `Schema v<version> · <size>` using the formatted compact byte size (for example
+  `129 B`).
 - A **Copy payload** icon button in the card's top-right corner. It copies the pretty-printed JSON
   shown in the panel and shows the usual check icon and toast.
 - The payload rendered as readable, pretty-printed JSON in a scrollable monospace block. It is inert
   text: payloads are stored as JSON and never evaluated by the dashboard.
-- A note with the local creation date: “Payloads are stored as JSON and never evaluated by the
-  dashboard. Created `<date/time>`.”
-- A footer note: “Priority is metadata; the outbox delivers in FIFO order regardless of priority.”
+
+There is no footer note or priority/FIFO explanation in the card.
 
 #### Attempts tab
 
@@ -572,9 +592,8 @@ Select **Attempts** to see the execution history. Each claim creates one attempt
 | **Duration** | Duration in milliseconds, or `—` for an attempt still in progress. |
 | **Error** | Error type in monospace plus error message (truncated to two lines with the full message in the hover tooltip), or `—` if there is no error. Hidden below `lg`. |
 
-If no attempt has been claimed yet, the tab shows the empty state “No attempts yet” with “An attempt
-is recorded when a worker claims the job.” If loading fails, an inline **Attempts unavailable** error
-with **Retry** is shown.
+If no attempt has been claimed yet, the tab shows an inbox icon and “No attempts yet” (no additional
+description). If loading fails, an inline **Attempts unavailable** error with **Retry** is shown.
 
 #### Events tab
 
@@ -597,8 +616,8 @@ Each timeline entry contains:
   `attemptId`, `errorType`, `errorMessage`, `attemptOutcome`, `claimGeneration`, and
   `executionDurationMs` where relevant.
 
-If there are no events, the tab shows “No lifecycle events” with “Events appear as the job is claimed,
-retried, or finishes.” If loading fails, an **Events unavailable** error with **Retry** appears.
+If there are no events, the tab shows an inbox icon and “No lifecycle events” (no additional
+description). If loading fails, an **Events unavailable** error with **Retry** appears.
 
 ### 6.5 Live updates and polling fallback
 
@@ -625,7 +644,8 @@ The **stream indicator** next to the status badge tells you which layer is activ
 | **Polling** | Amber | Stream closed/unavailable. | Polling fallback runs. |
 
 When **Auto-refresh** is off, the stream is not opened and the indicator is hidden; manual **Refresh**
-still works. Overview, Jobs lists, and summary counts remain on polling and are not streamed.
+still works. Overview, Jobs lists, and summary counts are fetched with ordinary requests (and polled
+only while auto-refresh is on); they are not streamed.
 
 ### 6.6 Cancelling a job
 
@@ -633,6 +653,8 @@ Cancellation is opened from the header button or the Jobs row actions menu. The 
 always labeled **Cancel job**, and **Keep as is** closes the dialog without changing anything. While
 the action is running, both buttons are disabled and the confirm button shows a spinner. If the API
 rejects the request, a red **Action failed** alert appears inside the dialog with the error message.
+Once a Running job has a cancellation request recorded, both the header **Request cancellation** button
+and the row **Cancel job** action are hidden.
 
 There are two versions of the confirmation, depending on state:
 
@@ -656,12 +678,12 @@ undone.*
 instantaneous.*
 
 - Title: **Cancel this job?**
-- Description: “Job `<full UUID>` is running. Cancellation is cooperative: the worker is asked to stop
-  at its next heartbeat, and the job may still finish if it completes first.”
+- Description: “Job `<full UUID>` is running. The worker will stop at its next heartbeat; the job may
+  still complete first.”
 - On success: toast **Cancellation requested** — “The worker will stop at its next heartbeat.” The
   job remains `RUNNING` with `cancelRequestedAt` set; the page shows the **Cancellation requested**
-  alert. The job then finishes as `COMPLETED` or `CANCELLED` depending on whether the handler completes
-  before noticing the request.
+  alert and hides the cancel actions. The job then finishes as `COMPLETED` or `CANCELLED` depending on
+  whether the handler completes before noticing the request.
 
 ### 6.7 Retrying a Dead job
 
@@ -672,8 +694,8 @@ A **Retry job** button (or Jobs row action) is available only when the job is `D
 *Figure 21 — Retry dialog for a Dead job.*
 
 - Title: **Retry this job?**
-- Description: “Job `<full UUID>` will return to PENDING with an extended attempt budget. Attempt and
-  event history is preserved.”
+- Description: “Job `<full UUID>` will return to PENDING with an extended attempt budget. History is
+  preserved.”
 - **Keep as is** closes the dialog. **Retry job** submits the retry; while in flight both buttons are
   disabled and a spinner shows. Errors appear inline in an **Action failed** alert.
 - On success: toast **Job scheduled for another attempt** — “The attempt budget was extended and
@@ -713,20 +735,27 @@ Developer links and Reset (bottom).*
 
 | Element | Meaning / behavior |
 | --- | --- |
-| Description | “Every API request sends this value as `X-Tenant-Id`.” |
 | **Tenant ID** input | Edit the tenant. Validation is the same as the top-bar dialog: 1–64 letters, digits, hyphens, or underscores. An invalid value shows “Use 1–64 letters, digits, hyphens, or underscores.” |
 | **Save** button | Saves the tenant and adds it to the recent list. It is disabled when the trimmed input equals the current tenant. Saving from Settings stays on Settings and shows a toast “Tenant switched to `<tenant>`”. |
-| Scope note | “The tenant header is an API boundary, not authentication. This dashboard is intended for trusted internal networks.” |
 | **Recent tenants** | One-click buttons for each recent tenant (up to five). The current tenant is highlighted. Clicking another tenant switches immediately (and updates the input). Hidden if the recent list is empty. |
+
+The card has no description or scope note. The Tenant ID draft and the Connection check result stay in
+sync with the active tenant: changing the tenant from the top bar, a recent-tenant button, or Reset
+updates the input and clears any stale connection result.
 
 ### 7.2 Refresh card
 
 | Element | Meaning / behavior |
 | --- | --- |
-| **Auto-refresh** switch | Turns polling and the job-detail live stream on or off. Label hint: “Keep dashboard and lists current.” |
+| **Auto-refresh** switch | Turns polling and the job-detail live stream on or off. When off, all periodic polling stops, including readiness checks. |
 | **Refresh interval** dropdown | Polling cadence: **3 seconds**, **5 seconds** (default), **10 seconds**, or **30 seconds**. |
-| Polling notes | “Polling pauses while the browser tab is hidden.” and “Job detail polls every 3 seconds while a job is active, regardless of this interval.” The latter describes the 3-second fallback poll used when the live stream is not connected. |
-| Where it applies | The interval drives Overview summary/recent jobs, the Jobs list, and job detail data. Activity refreshes no more often than every 15 seconds, and readiness checks every 10 seconds, independent of this setting. |
+
+Polling pauses while the browser tab is hidden and catches up when it becomes visible again. The
+interval drives Overview summary/recent jobs, the Jobs list, and job detail data. Activity refreshes
+no more often than every 15 seconds, and readiness checks every 10 seconds, independent of the
+selected interval. While the live stream is not connected and a job is active, job detail polls the
+job every 3 seconds and attempts/events every 5 seconds. All of these fixed cadences apply only while
+auto-refresh is on.
 
 ### 7.3 Appearance card
 
@@ -737,19 +766,17 @@ Three radio options share the same preference as the top-bar theme menu:
 - **System** (laptop icon) — follows the operating system setting.
 
 The choice applies immediately, is stored in local storage, and does not reset when you reset the
-tenant/refresh settings. The card notes: “The theme uses the shadcn neutral palette with minimal
-semantic accents for job status.”
+tenant/refresh settings. The card has no descriptive note.
 
 ### 7.4 Connection card
 
 | Element | Meaning / behavior |
 | --- | --- |
-| **Test connection** button | Sends a dashboard summary read with the current tenant. While running it shows a spinner and is disabled; the button displays the dashboard origin next to it. |
-| Success alert | Green-tinted **Connection healthy** alert: “Connected in `<N>` ms. Tenant `<tenant>` has `<N>` pending jobs.” |
+| **Test connection** button | Sends a dashboard summary read with the current tenant. While running it shows a spinner and is disabled; the button displays the dashboard origin next to it. Starting a new test clears the previous result, and changing the tenant clears it as well. |
+| Success alert | Green-tinted **Connection healthy** alert: “Connected in `<N>` ms · `<N>` pending jobs.” |
 | Failure alert | Red **Connection failed** alert with a human-readable description of the failed request. |
 
-The screenshot at the top of this section shows a successful test: “Connection healthy — Connected in
-23 ms. Tenant tenant-a has 4 pending jobs.”
+The screenshot at the top of this section shows a successful test with the compact connection message.
 
 ### 7.5 Developer links card
 
@@ -766,8 +793,8 @@ page.
 
 ### 7.6 Reset card and dialog
 
-The **Reset** card explains: “Restore tenant, refresh, and list preferences to defaults.” Clicking the
-red **Reset settings** button opens a confirmation dialog.
+The **Reset** card has no description and contains only the red **Reset settings** button, which opens
+a confirmation dialog.
 
 ![Reset all dashboard settings confirmation dialog](images/settings-reset-dialog.png)
 
@@ -775,9 +802,9 @@ red **Reset settings** button opens a confirmation dialog.
 
 | Dialog element | What it does |
 | --- | --- |
-| Title and description | “Reset all dashboard settings?” — “Tenant returns to `tenant-a`, recent tenants are cleared, and auto-refresh returns to the default. Theme is not changed.” |
+| Title and description | “Reset all dashboard settings?” — “Tenant returns to `tenant-a`, recent tenants are cleared, and refresh settings return to defaults. Theme is unchanged.” |
 | **Keep settings** | Closes the dialog without changing anything. |
-| **Reset** | Restores defaults: tenant `tenant-a`, empty recent-tenant list, auto-refresh on, refresh interval 5 seconds. The theme is untouched. Shows a toast “Settings reset”. Does not affect jobs, API data, or server configuration. |
+| **Reset** | Restores defaults: tenant `tenant-a`, empty recent-tenant list, auto-refresh on, refresh interval 5 seconds. It also syncs the Tenant input to `tenant-a` and clears any connection result. The theme is untouched. Shows a toast “Settings reset”. Does not affect jobs, API data, or server configuration. |
 
 ---
 
@@ -794,13 +821,13 @@ console also has a catch-all page for unknown frontend routes.
 
 | State | Where it appears | What it shows |
 | --- | --- | --- |
-| **Page not found** | Any route other than `/`, `/jobs`, `/jobs/:id`, and `/settings` | Compass icon, “Page not found”, “The page you requested does not exist in the operations console.”, and a **Back to overview** button that navigates to `/`. |
-| **No jobs for this tenant** | Jobs page with no filters and zero jobs | Inbox icon, explanation, and **Submit job** button. |
-| **No jobs match these filters** | Jobs page with filters that return zero jobs | Search icon, explanation, and **Clear filters** button. |
-| **No jobs yet** | Overview Recent jobs card when a tenant has no jobs | Inbox icon and explanation. |
-| **No activity in this window** | Overview Activity card when the selected range has no events | Inbox icon and explanation; try a wider range. |
-| **No attempts yet** | Job detail Attempts tab before any claim | Inbox icon and explanation. |
-| **No lifecycle events** | Job detail Events tab when the list is empty | Inbox icon and explanation. |
+| **Page not found** | Any route other than `/`, `/jobs`, `/jobs/:id`, and `/settings` | Compass icon, “Page not found”, “The page you requested does not exist.”, and a **Back to overview** button that navigates to `/`. |
+| **No jobs for this tenant** | Jobs page with no filters and zero jobs | Inbox icon, title, and **Submit job** button (no description). |
+| **No jobs match these filters** | Jobs page with filters that return zero jobs | Search icon, title, and **Clear filters** button (no description). |
+| **No jobs yet** | Overview Recent jobs card when a tenant has no jobs | Inbox icon and title (no description). |
+| **No activity in this window** | Overview Activity card when the selected range has no events | Inbox icon and title (no description). |
+| **No attempts yet** | Job detail Attempts tab before any claim | Inbox icon and title (no description). |
+| **No lifecycle events** | Job detail Events tab when the list is empty | Inbox icon and title (no description). |
 | **Error alert with Retry** | Any data card or page whose initial load fails | Red alert naming what is unavailable, the error message, and a **Retry** button. |
 | **Stale snapshot alert** | Any loaded page whose later refresh fails | Red alert titled “Showing the last successful snapshot/page” above the still-usable last data with **Retry**. |
 | **Action failed** | Inside Cancel or Retry dialog when the API rejects the action | Red alert in the dialog; the dialog stays open so you can retry or cancel. |
@@ -816,7 +843,7 @@ The six statuses appear as badges in tables, cards, headers, and event transitio
 | Status | Badge label / icon | Meaning | Terminal? | Cancel from UI? | Retry from UI? |
 | --- | --- | --- | --- | --- | --- |
 | `PENDING` | **Pending** — outline clock | Waiting to be claimed; eligible at `nextExecutionAt`. | No | Yes (immediate) | No |
-| `RUNNING` | **Running** — spinning loader | Claimed by a worker and executing under a lease. | No | Yes (cooperative request) | No |
+| `RUNNING` | **Running** — spinning loader | Claimed by a worker and executing under a lease. | No | Yes (cooperative request; hidden once requested) | No |
 | `RETRY_WAIT` | **Retry wait** — amber rotate icon | Waiting for a retry backoff delay to elapse; then promoted back to `PENDING`. | No | Yes (immediate) | No |
 | `COMPLETED` | **Completed** — emerald check | Finished successfully. | Yes | No | No |
 | `DEAD` | **Dead** — red x | Permanent failure or attempt budget exhausted. | Yes | No | Yes (returns to `PENDING` with extended budget) |
@@ -857,7 +884,7 @@ generic history icon.
 
 ### D. Job types
 
-| API type | Full label | Short label (Recent jobs) | Starter template keys |
+| API type | Full label | Short label (Recent jobs) | Starter template keys (initial draft and **Use template**) |
 | --- | --- | --- | --- |
 | `EMAIL_NOTIFICATION` | Email notification | Email | `recipient`, `subject`, `template` |
 | `REPORT_GENERATION` | Report generation | Report | `reportId`, `format` |
@@ -873,7 +900,7 @@ Every request includes `X-Tenant-Id: <current tenant>`. Dashboard reads are read
 | Overview Activity chart (6h / 24h / 7d) | `GET /api/dashboard/activity?hours=6\|24\|168` |
 | Overview Recent jobs | `GET /api/jobs?page=0&size=8` |
 | Jobs list and filters | `GET /api/jobs?status=&type=&page=&size=` |
-| Overview readiness dot | `GET /actuator/health/readiness` |
+| Overview readiness dot | `GET /actuator/health/readiness` (polled every 10s while auto-refresh is on) |
 | Job detail, Refresh | `GET /api/jobs/{id}` |
 | Attempts tab / refresh | `GET /api/jobs/{id}/attempts` |
 | Events tab / refresh | `GET /api/jobs/{id}/events` |
@@ -892,20 +919,22 @@ response for a job is shown as the tenant-scoped Job not found screen.
 | Setting | Default | Stored in | Notes |
 | --- | --- | --- | --- |
 | Tenant | `tenant-a` | `retrybox-settings` (localStorage) | Up to 5 recent tenants are remembered; invalid stored values fall back to defaults. |
-| Auto-refresh | On | `retrybox-settings` | When off, polling and the job-detail stream stop; manual refresh still works. |
-| Refresh interval | 5 seconds | `retrybox-settings` | Options: 3, 5, 10, 30 seconds. Activity ≥ 15s, readiness 10s, active job-detail fallback 3s. |
+| Auto-refresh | On | `retrybox-settings` | When off, all polling (including readiness checks) and the job-detail stream stop; manual refresh still works. |
+| Refresh interval | 5 seconds | `retrybox-settings` | Options: 3, 5, 10, 30 seconds. While auto-refresh is on: Activity ≥ 15s, readiness 10s, active job-detail fallback job 3s and attempts/events 5s. |
 | Theme | System | `retrybox-theme` (localStorage) | Light, Dark, or System. Not changed by Reset settings. |
-| Jobs page filters and pagination | All / All types / page 1 (index 0) / 20 per page | URL query string | Reload, back/forward, and bookmarking preserve the view. |
+| Jobs page filters and pagination | All / All types / page 1 (index 0) / 20 per page | URL query string | Reload, back/forward, and bookmarking preserve the view. Opening a job detail and using Back to jobs or the Jobs breadcrumb returns to the same filtered and paginated view. |
+| Submit dialog payload drafts | Per-type starter templates | Component state | Each job type keeps its own draft while the dialog is open; closing and reopening resets all drafts. **Use template** replaces only the current type's draft. |
 | Selected job-detail tab | Payload | Component state | Switching jobs or reloading returns to Payload. |
 | Table column visibility | Responsive | Viewport width | Priority, Created, Next run, Worker, and Error columns hide at narrow breakpoints. |
 
 ### Priority and ordering
 
-Every job has a priority from 0 to 1000; lower numbers run first. In database-polling mode
-(`RETRYBOX_MESSAGING_ENABLED=false`), claims order by priority, due time, and creation time. With
-RabbitMQ messaging enabled, the single ready queue is FIFO, so priority is recorded and displayed but
-does not reorder deliveries. The dashboard shows this in the Submit dialog description and the
-Payload card footer.
+Every job has a priority from 0 to 1000. In database-polling mode
+(`RETRYBOX_MESSAGING_ENABLED=false`), lower numbers run first: claims order by priority, due time, and
+creation time. With RabbitMQ messaging enabled, the single ready queue is FIFO, so priority is
+recorded and displayed but does not reorder deliveries. The dashboard records priority at submission
+and displays the value in the Jobs table and Lifecycle card, without inline explanatory copy about
+ordering modes.
 
 ### Scope and safety notes
 
