@@ -428,3 +428,7 @@ These numbers show behavior, not a capacity guarantee.
   alternatives in plain English.
 - [`docs/DESIGN.md`](docs/DESIGN.md) — full design, schema, lifecycle, failure behavior, and
   operational runbook.
+
+## License
+
+RetryBox is released under the [MIT License](LICENSE).
