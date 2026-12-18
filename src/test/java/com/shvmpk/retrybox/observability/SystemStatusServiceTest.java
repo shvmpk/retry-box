@@ -2,18 +2,22 @@ package com.shvmpk.retrybox.observability;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.shvmpk.retrybox.config.RetryBoxProperties;
 import com.shvmpk.retrybox.config.WorkerIdentity;
+import com.shvmpk.retrybox.outbox.OutboxPendingSnapshot;
 import com.shvmpk.retrybox.outbox.OutboxRepository;
 import com.shvmpk.retrybox.support.TestProperties;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
-import java.util.Optional;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
@@ -47,10 +51,11 @@ class SystemStatusServiceTest {
                         base.messaging().publishConfirmTimeout(),
                         base.messaging().publishInitialBackoff(),
                         base.messaging().publishMaxBackoff(),
-                        base.messaging().consumerPrefetch(),
                         base.messaging().consumerRetryDelay(),
                         base.messaging().consumerMaxRetries()),
-                new RetryBoxProperties.Demo(true, "demo"));
+                new RetryBoxProperties.Demo(true, "demo"),
+                base.status(),
+                base.retention());
 
         DataSource dataSource = mock(DataSource.class);
         Connection connection = mock(Connection.class);
@@ -59,7 +64,7 @@ class SystemStatusServiceTest {
         when(connection.prepareStatement("SELECT 1")).thenReturn(statement);
 
         OutboxRepository outboxRepository = mock(OutboxRepository.class);
-        when(outboxRepository.countPending()).thenThrow(new IllegalStateException("outbox query failed"));
+        when(outboxRepository.pendingSnapshot()).thenThrow(new IllegalStateException("outbox query failed"));
 
         WorkerStatusProbe workerProbe = mock(WorkerStatusProbe.class);
         when(workerProbe.isWorkerRunning()).thenReturn(true);
@@ -106,8 +111,7 @@ class SystemStatusServiceTest {
         when(connection.prepareStatement("SELECT 1")).thenReturn(statement);
 
         OutboxRepository outboxRepository = mock(OutboxRepository.class);
-        when(outboxRepository.countPending()).thenReturn(2L);
-        when(outboxRepository.oldestPendingCreatedAt()).thenReturn(Optional.of(NOW.minusSeconds(42)));
+        when(outboxRepository.pendingSnapshot()).thenReturn(new OutboxPendingSnapshot(2L, NOW.minusSeconds(42)));
 
         @SuppressWarnings("unchecked")
         ObjectProvider<WorkerStatusProbe> workerProvider = mock(ObjectProvider.class);
@@ -125,5 +129,70 @@ class SystemStatusServiceTest {
 
         SystemStatus status = service.currentStatus();
         assertThat(status.outbox()).isEqualTo(new SystemStatus.OutboxStatus(true, 2L, 42L));
+    }
+
+    @Test
+    void cachesTheSnapshotForTheConfiguredTtl() throws Exception {
+        RetryBoxProperties properties = TestProperties.withStatus(new RetryBoxProperties.Status(Duration.ofSeconds(3)));
+        DataSource dataSource = mock(DataSource.class);
+        Connection connection = mock(Connection.class);
+        PreparedStatement statement = mock(PreparedStatement.class);
+        when(dataSource.getConnection()).thenReturn(connection);
+        when(connection.prepareStatement("SELECT 1")).thenReturn(statement);
+
+        OutboxRepository outboxRepository = mock(OutboxRepository.class);
+        when(outboxRepository.pendingSnapshot()).thenReturn(new OutboxPendingSnapshot(1L, NOW.minusSeconds(10)));
+
+        @SuppressWarnings("unchecked")
+        ObjectProvider<WorkerStatusProbe> workerProvider = mock(ObjectProvider.class);
+        @SuppressWarnings("unchecked")
+        ObjectProvider<BrokerStatusProbe> brokerProvider = mock(ObjectProvider.class);
+
+        MutableClock clock = new MutableClock(NOW);
+        SystemStatusService service = new SystemStatusService(
+                properties, new WorkerIdentity(), outboxRepository, dataSource, clock, workerProvider, brokerProvider);
+
+        SystemStatus first = service.currentStatus();
+        clock.set(NOW.plusSeconds(2));
+        SystemStatus cached = service.currentStatus();
+
+        assertThat(cached).isSameAs(first);
+        verify(dataSource, times(1)).getConnection();
+        verify(outboxRepository, times(1)).pendingSnapshot();
+
+        clock.set(NOW.plusSeconds(3));
+        SystemStatus refreshed = service.currentStatus();
+
+        assertThat(refreshed.generatedAt()).isEqualTo(NOW.plusSeconds(3));
+        verify(dataSource, times(2)).getConnection();
+        verify(outboxRepository, times(2)).pendingSnapshot();
+    }
+
+    private static final class MutableClock extends Clock {
+
+        private volatile Instant instant;
+
+        private MutableClock(Instant initial) {
+            this.instant = initial;
+        }
+
+        void set(Instant instant) {
+            this.instant = instant;
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return instant;
+        }
     }
 }

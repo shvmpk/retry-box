@@ -70,6 +70,8 @@ class WorkerPoolTest {
                 defaults.tenants(),
                 defaults.recovery(),
                 defaults.messaging(),
-                defaults.demo());
+                defaults.demo(),
+                defaults.status(),
+                defaults.retention());
     }
 }

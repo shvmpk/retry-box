@@ -73,7 +73,10 @@ public class RabbitMessagingConfig {
         return container -> {
             container.setAutoSettle(false);
             container.setConsumersPerQueue(properties.worker().concurrency());
-            container.setInitialCredits(properties.messaging().consumerPrefetch());
+            // Handlers run synchronously on the consumer lane. One credit per consumer means a busy
+            // lane receives no further notifications, so a long-running job cannot prefetch and
+            // block messages behind it. Concurrency comes from the consumer count.
+            container.setInitialCredits(1);
             container.setGracefulShutdownPeriod(properties.worker().shutdownGrace());
             container.setDefaultRequeue(false);
         };

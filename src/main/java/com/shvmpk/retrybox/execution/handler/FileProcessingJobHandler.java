@@ -1,6 +1,5 @@
 package com.shvmpk.retrybox.execution.handler;
 
-import com.shvmpk.retrybox.execution.DemoExecutionPolicy;
 import com.shvmpk.retrybox.execution.JobExecutionContext;
 import com.shvmpk.retrybox.execution.JobHandler;
 import com.shvmpk.retrybox.job.domain.JobType;
@@ -21,13 +20,6 @@ import tools.jackson.databind.JsonNode;
 public class FileProcessingJobHandler implements JobHandler {
 
     private static final Logger log = LoggerFactory.getLogger(FileProcessingJobHandler.class);
-
-    private final DemoExecutionPolicy demoExecutionPolicy;
-
-    public FileProcessingJobHandler(DemoExecutionPolicy demoExecutionPolicy) {
-        this.demoExecutionPolicy = demoExecutionPolicy;
-    }
-
     private static final Set<String> SUPPORTED_OPERATIONS = Set.of("INDEX", "SCAN", "TRANSCRIBE");
 
     @Override
@@ -42,7 +34,6 @@ public class FileProcessingJobHandler implements JobHandler {
         String operation = JsonPayloads.requireOneOf(payload, "operation", SUPPORTED_OPERATIONS);
 
         context.checkCancellation();
-        demoExecutionPolicy.simulate(context);
 
         log.atInfo()
                 .addKeyValue("jobId", context.jobId())

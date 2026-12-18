@@ -13,6 +13,7 @@ import com.shvmpk.retrybox.job.domain.JobStatus;
 import com.shvmpk.retrybox.job.domain.JobType;
 import com.shvmpk.retrybox.outbox.OutboxEvent;
 import com.shvmpk.retrybox.outbox.OutboxEvents;
+import com.shvmpk.retrybox.outbox.OutboxPendingSnapshot;
 import com.shvmpk.retrybox.outbox.OutboxRepository;
 import com.shvmpk.retrybox.platform.JsonCodec;
 import com.shvmpk.retrybox.support.JobFixtures;
@@ -113,6 +114,21 @@ class OutboxRepositoryIntegrationTest extends PostgresTestSupport {
 
         outboxRepository.markPublished(newer.id(), NOW);
         assertThat(outboxRepository.oldestPendingCreatedAt()).isEmpty();
+    }
+
+    @Test
+    void readsPendingCountAndOldestTimestampInOneSnapshot() {
+        assertThat(outboxRepository.pendingSnapshot()).isEqualTo(new OutboxPendingSnapshot(0, null));
+
+        OutboxEvent oldest = event(NOW, NOW.minusSeconds(120), "oldest");
+        OutboxEvent newer = event(NOW, NOW.minusSeconds(30), "newer");
+        outboxRepository.append(oldest);
+        outboxRepository.append(newer);
+
+        assertThat(outboxRepository.pendingSnapshot()).isEqualTo(new OutboxPendingSnapshot(2, NOW.minusSeconds(120)));
+
+        outboxRepository.markPublished(oldest.id(), NOW);
+        assertThat(outboxRepository.pendingSnapshot()).isEqualTo(new OutboxPendingSnapshot(1, NOW.minusSeconds(30)));
     }
 
     @Test

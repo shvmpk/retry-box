@@ -3,16 +3,20 @@ package com.shvmpk.retrybox.execution;
 import com.shvmpk.retrybox.config.RetryBoxProperties;
 import com.shvmpk.retrybox.retry.PermanentJobException;
 import com.shvmpk.retrybox.retry.RetryableJobException;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Opt-in simulator for demo jobs. The policy is a no-op unless {@code retrybox.demo.enabled} is
- * true and the payload carries a top-level {@code demo} object, so production jobs containing that
- * key behave like any other payload.
+ * Opt-in simulator for demo jobs. The bean is registered only when {@code retrybox.demo.enabled} is
+ * true; the policy also re-checks the flag so a directly constructed instance is a no-op when demo
+ * mode is disabled. Payloads can include a top-level {@code demo} object with {@code durationMs},
+ * {@code failFirstAttempts}, and {@code permanentFailure}. Production handlers never reference this
+ * class.
  */
 @Component
-public class DemoExecutionPolicy {
+@ConditionalOnProperty(prefix = "retrybox.demo", name = "enabled", havingValue = "true")
+public class DemoExecutionPolicy implements JobExecutionPolicy {
 
     private static final long SLEEP_SLICE_MILLIS = 50;
 
@@ -22,7 +26,8 @@ public class DemoExecutionPolicy {
         this.properties = properties;
     }
 
-    public void simulate(JobExecutionContext context) throws InterruptedException {
+    @Override
+    public void apply(JobExecutionContext context) throws InterruptedException {
         if (!properties.demo().enabled()) {
             return;
         }

@@ -24,4 +24,10 @@ public interface OutboxRepository {
     long countPending();
 
     Optional<Instant> oldestPendingCreatedAt();
+
+    /**
+     * Reads the unpublished count and oldest timestamp together so the status endpoint does not
+     * scan the outbox twice per poll.
+     */
+    OutboxPendingSnapshot pendingSnapshot();
 }

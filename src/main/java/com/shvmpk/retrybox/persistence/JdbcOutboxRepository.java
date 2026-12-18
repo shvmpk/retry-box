@@ -1,6 +1,7 @@
 package com.shvmpk.retrybox.persistence;
 
 import com.shvmpk.retrybox.outbox.OutboxEvent;
+import com.shvmpk.retrybox.outbox.OutboxPendingSnapshot;
 import com.shvmpk.retrybox.outbox.OutboxRepository;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -142,6 +143,18 @@ public class JdbcOutboxRepository implements OutboxRepository {
             return Optional.empty();
         }
         return Optional.of(values.get(0));
+    }
+
+    @Override
+    public OutboxPendingSnapshot pendingSnapshot() {
+        return jdbc.sql("""
+                        SELECT count(*) AS pending_count, min(created_at) AS oldest_created_at
+                        FROM outbox_events
+                        WHERE published_at IS NULL
+                        """)
+                .query((rs, rowNum) ->
+                        new OutboxPendingSnapshot(rs.getLong("pending_count"), instant(rs, "oldest_created_at")))
+                .single();
     }
 
     private static OutboxEvent mapEvent(ResultSet rs, int rowNum) throws SQLException {

@@ -37,12 +37,12 @@ class SystemStatusApiIntegrationTest {
                 "retrybox.worker.enabled=true",
                 "retrybox.messaging.enabled=true",
                 "retrybox.demo.enabled=false",
+                "retrybox.status.cache-ttl=0s",
                 "retrybox.tenants.allowed=demo",
                 "retrybox.worker.concurrency=2",
                 "retrybox.worker.queue-capacity=2",
                 "retrybox.worker.shutdown-grace=3s",
                 "retrybox.messaging.outbox-poll-interval=60s",
-                "retrybox.messaging.consumer-prefetch=2",
                 "retrybox.messaging.consumer-retry-delay=500ms",
                 "retrybox.messaging.consumer-max-retries=4",
                 "spring.datasource.hikari.connection-timeout=1000",
@@ -188,6 +188,7 @@ class SystemStatusApiIntegrationTest {
                 "retrybox.worker.enabled=false",
                 "retrybox.messaging.enabled=false",
                 "retrybox.demo.enabled=false",
+                "retrybox.status.cache-ttl=0s",
                 "retrybox.tenants.allowed=demo"
             })
     @AutoConfigureMockMvc

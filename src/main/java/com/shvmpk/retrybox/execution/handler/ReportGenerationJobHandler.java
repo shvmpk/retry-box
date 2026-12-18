@@ -1,6 +1,5 @@
 package com.shvmpk.retrybox.execution.handler;
 
-import com.shvmpk.retrybox.execution.DemoExecutionPolicy;
 import com.shvmpk.retrybox.execution.JobExecutionContext;
 import com.shvmpk.retrybox.execution.JobHandler;
 import com.shvmpk.retrybox.job.domain.JobType;
@@ -22,13 +21,6 @@ import tools.jackson.databind.JsonNode;
 public class ReportGenerationJobHandler implements JobHandler {
 
     private static final Logger log = LoggerFactory.getLogger(ReportGenerationJobHandler.class);
-
-    private final DemoExecutionPolicy demoExecutionPolicy;
-
-    public ReportGenerationJobHandler(DemoExecutionPolicy demoExecutionPolicy) {
-        this.demoExecutionPolicy = demoExecutionPolicy;
-    }
-
     private static final Set<String> SUPPORTED_FORMATS = Set.of("PDF", "CSV");
 
     @Override
@@ -43,7 +35,6 @@ public class ReportGenerationJobHandler implements JobHandler {
         String format = JsonPayloads.requireOneOf(payload, "format", SUPPORTED_FORMATS);
 
         context.checkCancellation();
-        demoExecutionPolicy.simulate(context);
 
         log.atInfo()
                 .addKeyValue("jobId", context.jobId())

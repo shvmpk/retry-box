@@ -8,6 +8,8 @@ import com.shvmpk.retrybox.support.TestProperties;
 import java.time.Duration;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.springframework.core.env.Environment;
+import org.springframework.mock.env.MockEnvironment;
 
 class RuntimeConfigurationValidatorTest {
 
@@ -16,8 +18,7 @@ class RuntimeConfigurationValidatorTest {
         RetryBoxProperties properties =
                 propertiesWithPolicy(JobType.REPORT_GENERATION, 3, Duration.ofSeconds(30), Duration.ofMinutes(10));
 
-        assertThatCode(() -> new RuntimeConfigurationValidator(properties).validate())
-                .doesNotThrowAnyException();
+        assertThatCode(() -> validator(properties).validate()).doesNotThrowAnyException();
     }
 
     @Test
@@ -25,7 +26,7 @@ class RuntimeConfigurationValidatorTest {
         RetryBoxProperties properties =
                 propertiesWithPolicy(JobType.FILE_PROCESSING, 5, Duration.ofMinutes(10), Duration.ofMinutes(1));
 
-        assertThatThrownBy(() -> new RuntimeConfigurationValidator(properties).validate())
+        assertThatThrownBy(() -> validator(properties).validate())
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("file-processing.initial-delay");
     }
@@ -35,7 +36,7 @@ class RuntimeConfigurationValidatorTest {
         RetryBoxProperties properties =
                 propertiesWithPolicy(JobType.EMAIL_NOTIFICATION, 21, Duration.ofSeconds(5), Duration.ofMinutes(30));
 
-        assertThatThrownBy(() -> new RuntimeConfigurationValidator(properties).validate())
+        assertThatThrownBy(() -> validator(properties).validate())
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("email-notification.default-max-attempts");
     }
@@ -50,9 +51,11 @@ class RuntimeConfigurationValidatorTest {
                 new RetryBoxProperties.Tenants(java.util.List.of()),
                 defaults.recovery(),
                 defaults.messaging(),
-                defaults.demo());
+                defaults.demo(),
+                defaults.status(),
+                defaults.retention());
 
-        assertThatThrownBy(() -> new RuntimeConfigurationValidator(properties).validate())
+        assertThatThrownBy(() -> validator(properties).validate())
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("retrybox.tenants.allowed");
     }
@@ -67,9 +70,11 @@ class RuntimeConfigurationValidatorTest {
                 new RetryBoxProperties.Tenants(java.util.List.of("good", "bad tenant")),
                 defaults.recovery(),
                 defaults.messaging(),
-                defaults.demo());
+                defaults.demo(),
+                defaults.status(),
+                defaults.retention());
 
-        assertThatThrownBy(() -> new RuntimeConfigurationValidator(properties).validate())
+        assertThatThrownBy(() -> validator(properties).validate())
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("invalid tenant id");
     }
@@ -78,15 +83,14 @@ class RuntimeConfigurationValidatorTest {
     void acceptsEnabledDemoModeForAnAllowedTenant() {
         RetryBoxProperties properties = TestProperties.withDemo(new RetryBoxProperties.Demo(true, "demo"));
 
-        assertThatCode(() -> new RuntimeConfigurationValidator(properties).validate())
-                .doesNotThrowAnyException();
+        assertThatCode(() -> validator(properties).validate()).doesNotThrowAnyException();
     }
 
     @Test
     void rejectsEnabledDemoModeForTenantOutsideAllowlist() {
         RetryBoxProperties properties = TestProperties.withDemo(new RetryBoxProperties.Demo(true, "ops"));
 
-        assertThatThrownBy(() -> new RuntimeConfigurationValidator(properties).validate())
+        assertThatThrownBy(() -> validator(properties).validate())
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("retrybox.demo.tenant");
     }
@@ -95,9 +99,47 @@ class RuntimeConfigurationValidatorTest {
     void rejectsInvalidDemoTenantIdEvenWhenDisabled() {
         RetryBoxProperties properties = TestProperties.withDemo(new RetryBoxProperties.Demo(false, "bad tenant"));
 
-        assertThatThrownBy(() -> new RuntimeConfigurationValidator(properties).validate())
+        assertThatThrownBy(() -> validator(properties).validate())
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("retrybox.demo.tenant");
+    }
+
+    @Test
+    void rejectsEnabledDemoModeWhenProdProfileIsActive() {
+        RetryBoxProperties properties = TestProperties.withDemo(new RetryBoxProperties.Demo(true, "demo"));
+        MockEnvironment environment = new MockEnvironment();
+        environment.setActiveProfiles("prod");
+
+        assertThatThrownBy(() -> validator(properties, environment).validate())
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("retrybox.demo.enabled");
+    }
+
+    @Test
+    void acceptsZeroStatusCacheTtlToDisableCaching() {
+        RetryBoxProperties properties = TestProperties.withStatus(new RetryBoxProperties.Status(Duration.ZERO));
+
+        assertThatCode(() -> validator(properties).validate()).doesNotThrowAnyException();
+    }
+
+    @Test
+    void rejectsNegativeStatusCacheTtl() {
+        RetryBoxProperties properties =
+                TestProperties.withStatus(new RetryBoxProperties.Status(Duration.ofSeconds(-1)));
+
+        assertThatThrownBy(() -> validator(properties).validate())
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("retrybox.status.cache-ttl");
+    }
+
+    @Test
+    void rejectsRetentionWithNonPositiveAges() {
+        RetryBoxProperties properties = TestProperties.withRetention(new RetryBoxProperties.Retention(
+                true, Duration.ofHours(1), Duration.ZERO, Duration.ofDays(30), 1000, 10));
+
+        assertThatThrownBy(() -> validator(properties).validate())
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("retrybox.retention.outbox-published-age");
     }
 
     private static RetryBoxProperties propertiesWithPolicy(
@@ -117,5 +159,13 @@ class RuntimeConfigurationValidatorTest {
                         new RetryBoxProperties.RetryPolicyOverride(
                                 initialDelay, maxDelay, base.multiplier(), base.jitter(), maxAttempts)));
         return TestProperties.withRetry(retry);
+    }
+
+    private static RuntimeConfigurationValidator validator(RetryBoxProperties properties) {
+        return validator(properties, new MockEnvironment());
+    }
+
+    private static RuntimeConfigurationValidator validator(RetryBoxProperties properties, Environment environment) {
+        return new RuntimeConfigurationValidator(properties, environment);
     }
 }

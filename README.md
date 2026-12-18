@@ -25,10 +25,22 @@ RetryBox handles the hard parts:
 - **Horizontal scaling.** Run many API and worker instances against one database and one broker.
 - **Safe client retries.** `Idempotency-Key` returns the original job instead of creating a duplicate.
 - **Tenant isolation.** Every query is scoped by `X-Tenant-Id`, with a limit on pending work.
-- **Operability.** Metrics, readiness probes, `/api/system/status`, job events, and attempt history are built in.
+- **Operability.** Metrics, readiness probes, cached `/api/system/status`, bounded automatic
+  retention cleanup, job events, and attempt history are built in.
 - **Operator dashboard.** A React console shows tenant inventory, backlog age, hourly activity,
   recent jobs, and full lifecycle detail with submit, cancel, retry, and live job updates over SSE
   with a polling fallback.
+
+## Security scope
+
+v1 is an internal operator console and API, not an internet-facing multi-tenant service. There is no
+user authentication or RBAC: `X-Tenant-Id` is a routing and isolation boundary, not authorization,
+and `/api/config`, `/api/system/status`, Actuator, Swagger UI, and the dashboard are unauthenticated.
+
+A production deployment must sit behind an authenticating gateway that verifies the principal,
+overwrites `X-Tenant-Id` with the authenticated tenant, and restricts operational endpoints to
+trusted operators. Demo mode is opt-in, disabled by default and in the `prod` profile, and startup
+validation rejects demo mode when the `prod` profile is active.
 
 ## Architecture
 
@@ -160,9 +172,8 @@ Requests for unconfigured tenants are rejected with `400 Bad Request`:
 - **Settings** — allowed tenant selection, refresh cadence, theme, a connection check, reset to the
   deployment default tenant, and links to Swagger UI, metrics, and RabbitMQ management.
 
-The dashboard is internal-only and has no authentication in v1. `X-Tenant-Id` is an API boundary,
-not authorization, so run it on a trusted network. For a screenshot-by-screenshot walkthrough of
-every page, dialog, and control, see [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md).
+See [Security scope](#security-scope) for the trust boundary. For a screenshot-by-screenshot
+walkthrough of every page, dialog, and control, see [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md).
 
 Dashboard reads use the read-only `/api/dashboard/summary` and `/api/dashboard/activity` endpoints.
 The job detail stream uses `GET /api/jobs/{id}/stream` over same-origin nginx; because `EventSource`
@@ -266,11 +277,15 @@ Every setting can be overridden with an environment variable. The most important
 | `RETRYBOX_ALLOWED_TENANTS` | `demo` | Comma-separated tenant allowlist; the first entry is the dashboard default |
 | `RETRYBOX_DEMO_ENABLED` | `false` | Opt-in demo seeder and payload simulator (`true` in `compose.yaml`, `false` in `prod`) |
 | `RETRYBOX_DEMO_TENANT` | `demo` | Tenant used by the demo seeder (must be in `RETRYBOX_ALLOWED_TENANTS` when demo mode is on) |
+| `RETRYBOX_STATUS_CACHE_TTL` | `3s` | Server-side cache for `/api/system/status`; `0s` disables caching |
+| `RETRYBOX_RETENTION_ENABLED` | `true` | Bounded cleanup of aged outbox rows and terminal job events |
 | `RETRYBOX_HTTP_PORT` | `8080` | HTTP port |
 
 The AMQP 1.0 client uses `spring.amqp.rabbitmq.*` internally, not the older `spring.rabbitmq.*` keys.
-Startup rejects unsafe timing combinations, such as a heartbeat longer than the lease. See
-`src/main/resources/application.yml` for the complete list.
+Startup rejects unsafe timing combinations, such as a heartbeat longer than the lease, and rejects
+demo mode when the `prod` profile is active. Retention defaults to 30 days for both published outbox
+rows and events of terminal jobs, swept hourly in batches of 1,000 with a cap of 10 batches per table
+per run; see `src/main/resources/application.yml` for the complete list and retention overrides.
 
 Retry policy is global by default and can be overridden per job type under `retrybox.retry.policies`.
 Each policy can set `initial-delay`, `max-delay`, `multiplier`, `jitter`, and `default-max-attempts`.
@@ -293,7 +308,13 @@ Two unauthenticated endpoints support the dashboard and operational checks:
   oldest age (`outbox`), RabbitMQ queue depths and consumer count (`broker`), and local worker
   runtime state (`worker`). In messaging mode with separate API and worker containers, the dashboard
   uses `broker.consumers` to tell whether workers are connected; in database-polling mode, `worker`
-  reflects only the local API process.
+  reflects only the local API process. The server caches the snapshot for
+  `RETRYBOX_STATUS_CACHE_TTL` (default 3 seconds) and reads the outbox count and oldest age in one
+  query, so multiple open dashboard tabs share probes instead of repeating them on every poll.
+
+Worker instances also run a bounded retention sweep (`RETRYBOX_RETENTION_*`, hourly by default). It
+deletes published outbox rows and events of terminal jobs older than the configured age; it never
+deletes unpublished outbox rows, events of active jobs, jobs, or attempts.
 
 `/actuator/health/readiness` includes both `readinessState` and `db`. Prometheus metrics are at
 `/actuator/prometheus`. The most useful signals are:
@@ -315,8 +336,8 @@ for broker restarts, worker loss, and dead-letter recovery is in
 
 This runs unit tests, PostgreSQL- and RabbitMQ-backed integration tests through Testcontainers,
 multi-worker tests, broker restart and worker-loss recovery, graceful shutdown, database outage
-recovery, process restart, a 200-job burst, ArchUnit rules, JaCoCo, and Spotless. Testcontainers needs
-Docker. Format the code with `./mvnw spotless:apply`.
+recovery, process restart, retention cleanup, a 200-job burst, ArchUnit rules, JaCoCo, and Spotless.
+Testcontainers needs Docker. Format the code with `./mvnw spotless:apply`.
 
 GitHub Actions runs `./mvnw verify` on every push to `main` and every pull request, lints and tests
 the dashboard, then validates the Compose file and builds both images. See
@@ -360,6 +381,18 @@ Example runs on a local Apple Silicon host:
 | 50 | 2,652 in 30 s | 86.8 jobs/s | 25 ms | 531 ms |
 
 These numbers show behavior, not a capacity guarantee.
+
+## Trade-offs and non-goals
+
+- **At least once, never exactly once.** Handlers must be idempotent by job id.
+- **No authentication in v1.** Deploy behind an authenticating gateway; see
+  [Security scope](#security-scope).
+- **FIFO broker delivery.** Strict priority ordering is available only in PostgreSQL polling mode.
+- **Bounded retention, not an archive.** Published outbox rows and old events of terminal jobs are
+  deleted after the retention window; jobs and attempts are retained for inspection.
+- **Modular monolith, single-region deployment.** No tracing stack, workflow engine, or
+  multi-region claim is made. The trade-offs and rejected alternatives are recorded in
+  [`docs/DESIGN_DECISIONS.md`](docs/DESIGN_DECISIONS.md).
 
 ## Documentation
 

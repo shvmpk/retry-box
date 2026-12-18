@@ -1,6 +1,7 @@
 package com.shvmpk.retrybox.execution;
 
 import com.shvmpk.retrybox.config.RetryBoxProperties;
+import com.shvmpk.retrybox.maintenance.RetentionScheduler;
 import com.shvmpk.retrybox.observability.WorkerStatusProbe;
 import com.shvmpk.retrybox.recovery.RecoveryScheduler;
 import com.shvmpk.retrybox.retry.RetryScheduler;
@@ -17,9 +18,9 @@ import org.springframework.stereotype.Component;
  * Owns the worker runtime lifecycle.
  *
  * <p>Startup begins recovery before polling so abandoned work is visible immediately. Shutdown
- * stops claiming first, then stops recovery and retry promotion, and finally drains the pool for the
- * configured grace period. Work that cannot finish is left to lease recovery rather than being
- * silently discarded.
+ * stops claiming first, then stops recovery, retry promotion, and retention cleanup, and finally
+ * drains the pool for the configured grace period. Work that cannot finish is left to lease
+ * recovery rather than being silently discarded.
  */
 @Component
 public class WorkerRuntime implements SmartLifecycle, WorkerStatusProbe {
@@ -34,6 +35,7 @@ public class WorkerRuntime implements SmartLifecycle, WorkerStatusProbe {
     private final ScheduledThreadPoolExecutor scheduler;
     private final RecoveryScheduler recoveryScheduler;
     private final RetryScheduler retryScheduler;
+    private final RetentionScheduler retentionScheduler;
     private final AtomicBoolean running = new AtomicBoolean(false);
 
     private volatile ScheduledFuture<?> pollFuture;
@@ -45,7 +47,8 @@ public class WorkerRuntime implements SmartLifecycle, WorkerStatusProbe {
             RetryBoxProperties properties,
             ScheduledThreadPoolExecutor scheduler,
             RecoveryScheduler recoveryScheduler,
-            RetryScheduler retryScheduler) {
+            RetryScheduler retryScheduler,
+            RetentionScheduler retentionScheduler) {
         this.dispatcher = dispatcher;
         this.workerPool = workerPool;
         this.workerState = workerState;
@@ -54,6 +57,7 @@ public class WorkerRuntime implements SmartLifecycle, WorkerStatusProbe {
         this.scheduler = scheduler;
         this.recoveryScheduler = recoveryScheduler;
         this.retryScheduler = retryScheduler;
+        this.retentionScheduler = retentionScheduler;
     }
 
     @Override
@@ -69,6 +73,7 @@ public class WorkerRuntime implements SmartLifecycle, WorkerStatusProbe {
         workerState.start();
         recoveryScheduler.start();
         retryScheduler.start();
+        retentionScheduler.start();
         if (!properties.messaging().enabled()) {
             pollFuture = scheduler.scheduleWithFixedDelay(
                     this::pollSafely, 0, config.pollInterval().toMillis(), TimeUnit.MILLISECONDS);
@@ -101,6 +106,7 @@ public class WorkerRuntime implements SmartLifecycle, WorkerStatusProbe {
         if (current != null) {
             current.cancel(false);
         }
+        retentionScheduler.stop();
         retryScheduler.stop();
         recoveryScheduler.stop();
 

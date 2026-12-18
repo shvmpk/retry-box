@@ -20,6 +20,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.slf4j.event.Level;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
@@ -46,6 +47,7 @@ public class JobExecutor {
     private final WorkerState workerState;
     private final JobMetrics metrics;
     private final JsonCodec jsonCodec;
+    private final ObjectProvider<JobExecutionPolicy> executionPolicies;
     private final Clock clock;
 
     public JobExecutor(
@@ -57,6 +59,7 @@ public class JobExecutor {
             WorkerState workerState,
             JobMetrics metrics,
             JsonCodec jsonCodec,
+            ObjectProvider<JobExecutionPolicy> executionPolicies,
             Clock clock) {
         this.repository = repository;
         this.handlerRegistry = handlerRegistry;
@@ -66,6 +69,7 @@ public class JobExecutor {
         this.workerState = workerState;
         this.metrics = metrics;
         this.jsonCodec = jsonCodec;
+        this.executionPolicies = executionPolicies;
         this.clock = clock;
     }
 
@@ -121,7 +125,12 @@ public class JobExecutor {
                         .addKeyValue("workerId", workerId)
                         .log("Job execution started");
 
-                handlerRegistry.require(job.type()).handle(context);
+                JobHandler handler = handlerRegistry.require(job.type());
+                for (JobExecutionPolicy policy :
+                        executionPolicies.orderedStream().toList()) {
+                    policy.apply(context);
+                }
+                handler.handle(context);
                 succeeded = true;
             } catch (JobCancelledException exception) {
                 failure = exception;

@@ -3,6 +3,8 @@ package com.shvmpk.retrybox.config;
 import jakarta.annotation.PostConstruct;
 import java.time.Duration;
 import java.util.regex.Pattern;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.stereotype.Component;
 
 /**
@@ -16,9 +18,11 @@ public class RuntimeConfigurationValidator {
     private static final Pattern TENANT_ID = Pattern.compile("[A-Za-z0-9_-]{1,64}");
 
     private final RetryBoxProperties properties;
+    private final Environment environment;
 
-    public RuntimeConfigurationValidator(RetryBoxProperties properties) {
+    public RuntimeConfigurationValidator(RetryBoxProperties properties, Environment environment) {
         this.properties = properties;
+        this.environment = environment;
     }
 
     @PostConstruct
@@ -60,6 +64,9 @@ public class RuntimeConfigurationValidator {
             throw new IllegalStateException(
                     "retrybox.demo.tenant must be included in retrybox.tenants.allowed when retrybox.demo.enabled is true");
         }
+        if (demo.enabled() && environment.acceptsProfiles(Profiles.of("prod"))) {
+            throw new IllegalStateException("retrybox.demo.enabled must be false when the prod profile is active");
+        }
 
         RetryBoxProperties.Retry retry = properties.retry();
         requirePositive(retry.initialDelay(), "retrybox.retry.initial-delay");
@@ -93,6 +100,25 @@ public class RuntimeConfigurationValidator {
         if (messaging.publisherLease().compareTo(messaging.publishConfirmTimeout()) <= 0) {
             throw new IllegalStateException(
                     "retrybox.messaging.publisher-lease must be longer than retrybox.messaging.publish-confirm-timeout");
+        }
+
+        RetryBoxProperties.Status status = properties.status();
+        if (status == null || status.cacheTtl() == null || status.cacheTtl().isNegative()) {
+            throw new IllegalStateException("retrybox.status.cache-ttl must be zero or a positive duration");
+        }
+
+        RetryBoxProperties.Retention retention = properties.retention();
+        if (retention == null) {
+            throw new IllegalStateException("retrybox.retention must be configured");
+        }
+        requirePositive(retention.sweepInterval(), "retrybox.retention.sweep-interval");
+        requirePositive(retention.outboxPublishedAge(), "retrybox.retention.outbox-published-age");
+        requirePositive(retention.terminalEventAge(), "retrybox.retention.terminal-event-age");
+        if (retention.batchSize() < 1) {
+            throw new IllegalStateException("retrybox.retention.batch-size must be at least 1");
+        }
+        if (retention.maxBatchesPerRun() < 1) {
+            throw new IllegalStateException("retrybox.retention.max-batches-per-run must be at least 1");
         }
     }
 

@@ -246,9 +246,10 @@ The **Recent jobs** card lists the latest eight submissions for the current tena
 ### 3.6 System card
 
 The **System** card polls `GET /api/system/status` every 10 seconds while auto-refresh is on and
-reports each dependency and runtime component independently, alongside developer links. When the
-backend is running with `retrybox.demo.enabled=true`, a **Demo simulator enabled** badge appears in
-the card header.
+reports each dependency and runtime component independently, alongside developer links. The server
+caches the status snapshot for a few seconds (`RETRYBOX_STATUS_CACHE_TTL`, default `3s`), so the
+timestamp reflects the last probe rather than every browser poll. When the backend is running with
+`retrybox.demo.enabled=true`, a **Demo simulator enabled** badge appears in the card header.
 
 | Row / Element | Meaning / behavior |
 | --- | --- |

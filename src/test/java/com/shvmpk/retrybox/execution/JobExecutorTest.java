@@ -3,6 +3,7 @@ package com.shvmpk.retrybox.execution;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -30,12 +31,14 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.Random;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.beans.factory.ObjectProvider;
 import tools.jackson.databind.ObjectMapper;
 
 @ExtendWith(MockitoExtension.class)
@@ -58,6 +61,9 @@ class JobExecutorTest {
     @Mock
     private JobMetrics metrics;
 
+    @Mock
+    private ObjectProvider<JobExecutionPolicy> executionPolicies;
+
     private JobExecutor executor;
     private WorkerState workerState;
 
@@ -77,9 +83,11 @@ class JobExecutorTest {
                 workerState,
                 metrics,
                 jsonCodec,
+                executionPolicies,
                 Clock.fixed(NOW, ZoneOffset.UTC));
         lenient().when(leaseManager.manage(any(), any())).thenReturn(leaseGuard);
         lenient().when(repository.complete(any())).thenReturn(true);
+        lenient().when(executionPolicies.orderedStream()).thenReturn(Stream.empty());
     }
 
     @Test
@@ -204,6 +212,33 @@ class JobExecutorTest {
         verify(repository)
                 .releaseClaim(claimedJob.job().id(), claimedJob.job().claimGeneration(), JobFixtures.WORKER, NOW);
         verify(repository, never()).complete(any());
+    }
+
+    @Test
+    void appliesExecutionPoliciesBeforeInvokingTheHandler() {
+        boolean[] policyApplied = {false};
+        when(executionPolicies.orderedStream()).thenReturn(Stream.of(context -> policyApplied[0] = true));
+        stubHandler(context -> assertThat(policyApplied[0]).isTrue());
+
+        executor.execute(claimedJob(1, 3));
+
+        assertThat(captureCompletion().nextStatus()).isEqualTo(JobStatus.COMPLETED);
+    }
+
+    @Test
+    void recordsExecutionPolicyFailureWithoutInvokingTheHandler() throws Exception {
+        when(executionPolicies.orderedStream()).thenReturn(Stream.of(context -> {
+            throw new RetryableJobException("simulated demo failure");
+        }));
+        JobHandler handler = mock(JobHandler.class);
+        when(handlerRegistry.require(JobType.EMAIL_NOTIFICATION)).thenReturn(handler);
+
+        executor.execute(claimedJob(1, 3));
+
+        JobCompletion completion = captureCompletion();
+        assertThat(completion.nextStatus()).isEqualTo(JobStatus.RETRY_WAIT);
+        assertThat(completion.lastError()).contains("simulated demo failure");
+        verify(handler, never()).handle(any());
     }
 
     private void stubHandler(HandlerBody body) {

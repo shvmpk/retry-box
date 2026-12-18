@@ -53,7 +53,6 @@ import org.springframework.test.annotation.DirtiesContext;
             "retrybox.retry.initial-delay=200ms",
             "retrybox.retry.max-delay=1s",
             "retrybox.messaging.outbox-poll-interval=100ms",
-            "retrybox.messaging.consumer-prefetch=4",
             "retrybox.messaging.consumer-retry-delay=500ms",
             "retrybox.messaging.consumer-max-retries=4",
             "retrybox.messaging.publish-confirm-timeout=2s"

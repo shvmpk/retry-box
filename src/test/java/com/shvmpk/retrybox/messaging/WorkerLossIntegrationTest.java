@@ -47,7 +47,6 @@ import org.springframework.test.annotation.DirtiesContext;
             "retrybox.worker.enabled=false",
             "retrybox.messaging.enabled=true",
             "retrybox.messaging.outbox-poll-interval=100ms",
-            "retrybox.messaging.consumer-prefetch=2",
             "retrybox.messaging.consumer-retry-delay=500ms",
             "retrybox.messaging.consumer-max-retries=4",
             "retrybox.messaging.publish-confirm-timeout=2s"
@@ -164,7 +163,6 @@ class WorkerLossIntegrationTest extends RabbitTestSupport {
         arguments.add("--retrybox.messaging.publish-confirm-timeout=2s");
         arguments.add("--retrybox.messaging.publish-initial-backoff=100ms");
         arguments.add("--retrybox.messaging.publish-max-backoff=1s");
-        arguments.add("--retrybox.messaging.consumer-prefetch=1");
         arguments.add("--retrybox.messaging.consumer-retry-delay=500ms");
         arguments.add("--retrybox.messaging.consumer-max-retries=4");
 

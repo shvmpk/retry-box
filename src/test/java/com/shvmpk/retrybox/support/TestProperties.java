@@ -33,21 +33,67 @@ public final class TestProperties {
                         Duration.ofSeconds(5),
                         Duration.ofSeconds(1),
                         Duration.ofMinutes(1),
-                        16,
                         Duration.ofSeconds(5),
                         120),
-                new RetryBoxProperties.Demo(false, "demo"));
+                new RetryBoxProperties.Demo(false, "demo"),
+                new RetryBoxProperties.Status(Duration.ofSeconds(3)),
+                new RetryBoxProperties.Retention(
+                        true, Duration.ofHours(1), Duration.ofDays(30), Duration.ofDays(30), 1000, 10));
     }
 
     public static RetryBoxProperties withRetry(RetryBoxProperties.Retry retry) {
         RetryBoxProperties base = defaults();
         return new RetryBoxProperties(
-                base.worker(), retry, base.admission(), base.tenants(), base.recovery(), base.messaging(), base.demo());
+                base.worker(),
+                retry,
+                base.admission(),
+                base.tenants(),
+                base.recovery(),
+                base.messaging(),
+                base.demo(),
+                base.status(),
+                base.retention());
     }
 
     public static RetryBoxProperties withDemo(RetryBoxProperties.Demo demo) {
         RetryBoxProperties base = defaults();
         return new RetryBoxProperties(
-                base.worker(), base.retry(), base.admission(), base.tenants(), base.recovery(), base.messaging(), demo);
+                base.worker(),
+                base.retry(),
+                base.admission(),
+                base.tenants(),
+                base.recovery(),
+                base.messaging(),
+                demo,
+                base.status(),
+                base.retention());
+    }
+
+    public static RetryBoxProperties withStatus(RetryBoxProperties.Status status) {
+        RetryBoxProperties base = defaults();
+        return new RetryBoxProperties(
+                base.worker(),
+                base.retry(),
+                base.admission(),
+                base.tenants(),
+                base.recovery(),
+                base.messaging(),
+                base.demo(),
+                status,
+                base.retention());
+    }
+
+    public static RetryBoxProperties withRetention(RetryBoxProperties.Retention retention) {
+        RetryBoxProperties base = defaults();
+        return new RetryBoxProperties(
+                base.worker(),
+                base.retry(),
+                base.admission(),
+                base.tenants(),
+                base.recovery(),
+                base.messaging(),
+                base.demo(),
+                base.status(),
+                retention);
     }
 }

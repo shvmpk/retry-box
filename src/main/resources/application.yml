@@ -105,6 +105,15 @@ retrybox:
   demo:
     enabled: ${RETRYBOX_DEMO_ENABLED:false}
     tenant: ${RETRYBOX_DEMO_TENANT:demo}
+  status:
+    cache-ttl: ${RETRYBOX_STATUS_CACHE_TTL:3s}
+  retention:
+    enabled: ${RETRYBOX_RETENTION_ENABLED:true}
+    sweep-interval: ${RETRYBOX_RETENTION_SWEEP_INTERVAL:1h}
+    outbox-published-age: ${RETRYBOX_RETENTION_OUTBOX_PUBLISHED_AGE:30d}
+    terminal-event-age: ${RETRYBOX_RETENTION_TERMINAL_EVENT_AGE:30d}
+    batch-size: ${RETRYBOX_RETENTION_BATCH_SIZE:1000}
+    max-batches-per-run: ${RETRYBOX_RETENTION_MAX_BATCHES_PER_RUN:10}
   messaging:
     enabled: ${RETRYBOX_MESSAGING_ENABLED:true}
     outbox-poll-interval: 500ms
@@ -113,6 +122,5 @@ retrybox:
     publish-confirm-timeout: 5s
     publish-initial-backoff: 1s
     publish-max-backoff: 1m
-    consumer-prefetch: ${RETRYBOX_MESSAGING_PREFETCH:16}
     consumer-retry-delay: 5s
     consumer-max-retries: 120

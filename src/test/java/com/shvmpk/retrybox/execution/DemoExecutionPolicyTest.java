@@ -5,9 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.shvmpk.retrybox.config.RetryBoxProperties;
-import com.shvmpk.retrybox.execution.handler.EmailNotificationJobHandler;
-import com.shvmpk.retrybox.execution.handler.FileProcessingJobHandler;
-import com.shvmpk.retrybox.execution.handler.ReportGenerationJobHandler;
 import com.shvmpk.retrybox.job.domain.Job;
 import com.shvmpk.retrybox.job.domain.JobStatus;
 import com.shvmpk.retrybox.job.domain.JobType;
@@ -34,16 +31,16 @@ class DemoExecutionPolicyTest {
         JobExecutionContext context = context(
                 "{\"demo\":{\"durationMs\":5000,\"failFirstAttempts\":5,\"permanentFailure\":true}}", 1, () -> false);
 
-        assertThatCode(() -> policy.simulate(context)).doesNotThrowAnyException();
+        assertThatCode(() -> policy.apply(context)).doesNotThrowAnyException();
     }
 
     @Test
     void isNoOpWithoutADemoObjectWhenEnabled() {
         DemoExecutionPolicy policy = enabledPolicy();
 
-        assertThatCode(() -> policy.simulate(context("{\"subject\":\"hello\"}", 1, () -> false)))
+        assertThatCode(() -> policy.apply(context("{\"subject\":\"hello\"}", 1, () -> false)))
                 .doesNotThrowAnyException();
-        assertThatCode(() -> policy.simulate(context("{\"demo\":\"ignored\"}", 1, () -> false)))
+        assertThatCode(() -> policy.apply(context("{\"demo\":\"ignored\"}", 1, () -> false)))
                 .doesNotThrowAnyException();
     }
 
@@ -53,7 +50,7 @@ class DemoExecutionPolicyTest {
         JobExecutionContext context = context("{\"demo\":{\"durationMs\":80}}", 1, () -> false);
 
         long started = System.nanoTime();
-        policy.simulate(context);
+        policy.apply(context);
         long elapsedMillis = (System.nanoTime() - started) / 1_000_000;
 
         assertThat(elapsedMillis).isGreaterThanOrEqualTo(50);
@@ -67,7 +64,7 @@ class DemoExecutionPolicyTest {
         JobExecutionContext context = context("{\"demo\":{\"durationMs\":5000}}", 1, cancellation);
 
         long started = System.nanoTime();
-        assertThatThrownBy(() -> policy.simulate(context))
+        assertThatThrownBy(() -> policy.apply(context))
                 .isInstanceOf(JobCancelledException.class)
                 .hasMessageContaining("Cancellation was requested");
         long elapsedMillis = (System.nanoTime() - started) / 1_000_000;
@@ -81,13 +78,13 @@ class DemoExecutionPolicyTest {
         DemoExecutionPolicy policy = enabledPolicy();
         String payload = "{\"demo\":{\"failFirstAttempts\":2}}";
 
-        assertThatThrownBy(() -> policy.simulate(context(payload, 1, () -> false)))
+        assertThatThrownBy(() -> policy.apply(context(payload, 1, () -> false)))
                 .isInstanceOf(RetryableJobException.class)
                 .hasMessageContaining("attempt 1 of 2");
-        assertThatThrownBy(() -> policy.simulate(context(payload, 2, () -> false)))
+        assertThatThrownBy(() -> policy.apply(context(payload, 2, () -> false)))
                 .isInstanceOf(RetryableJobException.class)
                 .hasMessageContaining("attempt 2 of 2");
-        assertThatCode(() -> policy.simulate(context(payload, 3, () -> false))).doesNotThrowAnyException();
+        assertThatCode(() -> policy.apply(context(payload, 3, () -> false))).doesNotThrowAnyException();
     }
 
     @Test
@@ -96,56 +93,9 @@ class DemoExecutionPolicyTest {
         JobExecutionContext context =
                 context("{\"demo\":{\"permanentFailure\":true,\"failFirstAttempts\":2}}", 1, () -> false);
 
-        assertThatThrownBy(() -> policy.simulate(context))
+        assertThatThrownBy(() -> policy.apply(context))
                 .isInstanceOf(PermanentJobException.class)
                 .hasMessageContaining("Simulated permanent failure");
-    }
-
-    @Test
-    void handlersRunPolicyAfterPayloadValidation() throws Exception {
-        DemoExecutionPolicy policy = enabledPolicy();
-        EmailNotificationJobHandler email = new EmailNotificationJobHandler(policy);
-        String emailPayload =
-                "{\"recipient\":\"user@example.com\",\"subject\":\"Hello\",\"demo\":{\"failFirstAttempts\":1}}";
-
-        assertThatThrownBy(() -> email.handle(context(emailPayload, 1, () -> false)))
-                .isInstanceOf(RetryableJobException.class);
-        assertThatThrownBy(() -> email.handle(context(
-                        "{\"recipient\":\"not-an-email\",\"subject\":\"Hello\",\"demo\":{\"permanentFailure\":true}}",
-                        1,
-                        () -> false)))
-                .isInstanceOf(IllegalArgumentException.class)
-                .isNotInstanceOf(PermanentJobException.class);
-    }
-
-    @Test
-    void reportAndFileHandlersRunPolicyAfterPayloadValidation() throws Exception {
-        DemoExecutionPolicy policy = enabledPolicy();
-        ReportGenerationJobHandler report = new ReportGenerationJobHandler(policy);
-        FileProcessingJobHandler file = new FileProcessingJobHandler(policy);
-
-        assertThatThrownBy(() -> report.handle(context(
-                        "{\"reportId\":\"report-1\",\"format\":\"PDF\",\"demo\":{\"failFirstAttempts\":1}}",
-                        1,
-                        () -> false)))
-                .isInstanceOf(RetryableJobException.class);
-        assertThatThrownBy(() -> report.handle(context(
-                        "{\"reportId\":\"report-1\",\"format\":\"XLSX\",\"demo\":{\"permanentFailure\":true}}",
-                        1,
-                        () -> false)))
-                .isInstanceOf(IllegalArgumentException.class)
-                .isNotInstanceOf(PermanentJobException.class);
-        assertThatThrownBy(() -> file.handle(context(
-                        "{\"fileId\":\"file-1\",\"operation\":\"INDEX\",\"demo\":{\"failFirstAttempts\":1}}",
-                        1,
-                        () -> false)))
-                .isInstanceOf(RetryableJobException.class);
-        assertThatThrownBy(() -> file.handle(context(
-                        "{\"fileId\":\"file-1\",\"operation\":\"DELETE\",\"demo\":{\"permanentFailure\":true}}",
-                        1,
-                        () -> false)))
-                .isInstanceOf(IllegalArgumentException.class)
-                .isNotInstanceOf(PermanentJobException.class);
     }
 
     private DemoExecutionPolicy enabledPolicy() {

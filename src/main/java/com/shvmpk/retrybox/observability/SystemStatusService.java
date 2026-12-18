@@ -8,6 +8,7 @@ import com.shvmpk.retrybox.observability.SystemStatus.DependencyStatus;
 import com.shvmpk.retrybox.observability.SystemStatus.OutboxStatus;
 import com.shvmpk.retrybox.observability.SystemStatus.WorkerMode;
 import com.shvmpk.retrybox.observability.SystemStatus.WorkerStatus;
+import com.shvmpk.retrybox.outbox.OutboxPendingSnapshot;
 import com.shvmpk.retrybox.outbox.OutboxRepository;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -35,6 +36,9 @@ public class SystemStatusService {
     private final Clock clock;
     private final ObjectProvider<WorkerStatusProbe> workerStatusProbe;
     private final ObjectProvider<BrokerStatusProbe> brokerStatusProbe;
+    private final Object cacheLock = new Object();
+
+    private volatile CachedStatus cachedStatus;
 
     public SystemStatusService(
             RetryBoxProperties properties,
@@ -54,7 +58,23 @@ public class SystemStatusService {
     }
 
     public SystemStatus currentStatus() {
-        Instant now = clock.instant();
+        CachedStatus cached = cachedStatus;
+        if (cached != null && cached.isFresh(clock.instant())) {
+            return cached.status();
+        }
+        synchronized (cacheLock) {
+            Instant now = clock.instant();
+            cached = cachedStatus;
+            if (cached != null && cached.isFresh(now)) {
+                return cached.status();
+            }
+            SystemStatus status = probeStatus(now);
+            cachedStatus = new CachedStatus(status, now.plus(properties.status().cacheTtl()));
+            return status;
+        }
+    }
+
+    private SystemStatus probeStatus(Instant now) {
         DependencyStatus database = probeDatabase();
         OutboxStatus outbox = probeOutbox(now, database);
         BrokerStatus broker = probeBroker();
@@ -79,13 +99,12 @@ public class SystemStatusService {
             return new OutboxStatus(false, null, null);
         }
         try {
-            long pending = outboxRepository.countPending();
-            Long oldestAgeSeconds = outboxRepository
-                    .oldestPendingCreatedAt()
+            OutboxPendingSnapshot snapshot = outboxRepository.pendingSnapshot();
+            Long oldestAgeSeconds = Optional.ofNullable(snapshot.oldestPendingCreatedAt())
                     .map(createdAt ->
                             Math.max(0L, Duration.between(createdAt, now).toSeconds()))
                     .orElse(null);
-            return new OutboxStatus(true, pending, oldestAgeSeconds);
+            return new OutboxStatus(true, snapshot.pendingCount(), oldestAgeSeconds);
         } catch (RuntimeException exception) {
             log.debug("Outbox status probe failed", exception);
             return new OutboxStatus(false, null, null);
@@ -115,5 +134,11 @@ public class SystemStatusService {
         boolean running = probe != null && probe.isWorkerRunning();
         boolean acceptingWork = probe != null && probe.isAcceptingWork();
         return new WorkerStatus(true, mode, running, acceptingWork, workerIdentity.workerId());
+    }
+
+    private record CachedStatus(SystemStatus status, Instant expiresAt) {
+        boolean isFresh(Instant now) {
+            return now.isBefore(expiresAt);
+        }
     }
 }

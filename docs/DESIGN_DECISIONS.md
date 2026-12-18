@@ -188,8 +188,9 @@ attempt number, status, and duration. The `prod` profile emits ECS JSON.
 **Why.** An incident can be reconstructed from the event trail, not only from logs. Metrics stay
 low-cardinality: job type and terminal status, never job id.
 
-**Trade-offs.** The event and attempt tables grow with execution volume. Retention is left as an
-operational concern for a later stage.
+**Trade-offs.** The event and attempt tables grow with execution volume. Events of terminal jobs
+are pruned after a bounded retention window (ADR-023); jobs and the attempt history remain for
+inspection.
 
 ## ADR-012: Stage 2 adds messaging without changing the correctness model
 
@@ -224,7 +225,8 @@ one. A crash after broker acceptance but before `markPublished` publishes the ro
 notifications are expected and harmless because consumption claims the job idempotently.
 
 **Trade-offs.** Publication is at least once, never exactly once. The outbox table grows with
-accepted work; retention is a later operational concern.
+accepted work; published rows older than the retention window are deleted by a bounded background
+sweep (ADR-023), while unpublished rows are never deleted.
 
 **Rejected.** Publishing inside the job transaction, because RabbitMQ is not transactional with
 PostgreSQL. Polling PostgreSQL for due jobs only, because it adds up to a poll interval of latency
@@ -238,13 +240,16 @@ than this stage requires.
 **Decision.** The transport is RabbitMQ 4.4 with Boot 4's AMQP 1.0 starter
 (`spring-boot-starter-amqp-rabbitmq`). The topology is a durable direct exchange and a durable quorum
 ready queue. Messages are persistent and published with settlement confirmation. Consumers use manual
-settlement, bounded initial credits, one consumer slot per worker thread, and a quorum delivery
-limit as a broker-side backstop. Rejected messages go through a durable dead-letter exchange to a
-separate durable quorum dead-letter queue.
+settlement, one initial credit per consumer, one consumer slot per worker thread, and a quorum
+delivery limit as a broker-side backstop. Rejected messages go through a durable dead-letter
+exchange to a separate durable quorum dead-letter queue.
 
 **Why.** Quorum queues provide durable, replicated delivery and broker-side delayed retry. Publisher
 confirms make broker acceptance the boundary before an outbox row is cleared. The dead-letter queue
-is isolated from application-level `DEAD` jobs, which stay in PostgreSQL.
+is isolated from application-level `DEAD` jobs, which stay in PostgreSQL. A single credit per
+consumer prevents a slow handler on one consumer lane from prefetching notifications that sit
+unacknowledged behind it while other lanes are idle; concurrency comes from the number of consumer
+slots.
 
 **Rejected.** Classic queues, because they lack quorum delivery limits and quorum delayed retry. A
 separate retry queue with a TTL and dead-letter loop, because it adds topology and another place to
@@ -418,11 +423,12 @@ backlog, broker outage, or missing consumers. In messaging mode the dashboard us
 cannot observe worker processes directly. Keeping this view separate from readiness preserves the
 binary semantics orchestrators expect while giving the console component-level detail.
 
-**Trade-offs.** Each poll runs short database queries and AMQP management queue inspection; the
+**Trade-offs.** Polling runs short database queries and AMQP management queue inspection; the
 dashboard polls it every 10 seconds per open tab while auto-refresh is on, so it is intended for
-the internal console rather than high-frequency external monitoring. Worker fields describe only
-the responding process. Like the rest of the v1 console, the endpoint is unauthenticated and
-exposes deployment-level operational metadata on the same trusted network.
+the internal console rather than high-frequency external monitoring. A short server-side cache and
+combined outbox query (ADR-022) reduce repeated probes. Worker fields describe only the responding
+process. Like the rest of the v1 console, the endpoint is
+unauthenticated and exposes deployment-level operational metadata on the same trusted network.
 
 **Rejected.** Overloading `/actuator/health/readiness` with detailed UI payloads, because readiness
 is a health-check contract and should stay a stable binary signal. Separate endpoints per
@@ -443,8 +449,11 @@ restarts and concurrent instances replay existing jobs instead of duplicating th
 cover every visible job state, including a long-running job, a retry-wait job that fails once, a
 dead job, future-scheduled jobs, and a cancelled job. `DemoExecutionPolicy` honors optional
 top-level `demo` payload hints (`durationMs`, `failFirstAttempts`, `permanentFailure`) only when
-demo mode is enabled. Startup validation requires the demo tenant to appear in
-`retrybox.tenants.allowed` when demo mode is on.
+demo mode is enabled. It implements the generic `JobExecutionPolicy` hook and is registered as a
+bean only when demo mode is enabled; `JobExecutor` applies registered policies before the handler,
+so production handlers contain no demo-specific code. Startup validation requires the demo tenant
+to appear in `retrybox.tenants.allowed` when demo mode is on and rejects demo mode when the `prod`
+profile is active.
 
 **Why.** Screenshots, local evaluation, and UI work need realistic jobs with real attempts, events,
 leases, cancellations, and outbox records. Submitting through `JobService` exercises the same
@@ -452,13 +461,80 @@ transactional writes, outbox publication, RabbitMQ delivery, and worker executio
 so the demo cannot drift from production behavior. Local Compose can therefore be started from an
 empty volume and immediately show meaningful dashboard states.
 
-**Trade-offs.** Job handlers call `DemoExecutionPolicy`, which is a no-op outside demo mode; this is
-a small amount of demonstration code carried in production. Scheduled scenarios can race on first
-concurrent startup; deterministic idempotency keys and replay handling keep the result idempotent.
-Demo jobs remain in the demo tenant until its volume is removed (`docker compose down -v`).
+**Trade-offs.** Demo policy executes before handler payload validation, so a malformed demo payload
+can fail with the demo hint's error first. A startup guard rejects demo mode when the `prod` profile
+is active, in addition to `application-prod.yml` turning it off. Scheduled scenarios can race on
+first concurrent startup; deterministic idempotency keys and replay handling keep the result
+idempotent. Demo jobs remain in the demo tenant until its volume is removed
+(`docker compose down -v`).
 
 **Rejected.** Inserting rows directly with SQL or migrations, because that would fabricate state
 without attempts, events, or outbox notifications and could diverge from invariants. Shipping
 checked-in database dumps, because they rot with schema migrations and skip the live execution
 path. Hardcoding sample data in the dashboard, because the console should only display server
 state.
+
+## ADR-022: Cache status snapshots and read the outbox summary in one query
+
+**Status:** accepted and implemented.
+
+**Context.** Every open dashboard tab polls `/api/system/status` every 10 seconds. Each poll
+previously ran `SELECT 1`, two outbox aggregate queries (pending count and oldest timestamp), and
+AMQP management queue inspection. Multiple tabs on one API instance repeated identical probes that
+change slowly.
+
+**Decision.** `SystemStatusService` caches the assembled snapshot for `retrybox.status.cache-ttl`
+(default `3s`; zero disables caching, negative values are rejected at startup). The cache is per
+API instance, lazy (the next caller after expiry refreshes it), and guarded so concurrent callers
+wait for one probe pass instead of running duplicates. `OutboxRepository.pendingSnapshot()`
+replaces the two status probes with a single aggregate query returning `count(*)` and
+`min(created_at)` for unpublished rows. The existing separate methods remain for metrics and other
+callers.
+
+**Why.** A three-second cache cuts repeated dashboard probes without making the card noticeably
+stale, and one aggregate query halves the outbox read cost while keeping the API response shape
+unchanged. Zero disables caching for tests or deployments that need live readings.
+
+**Trade-offs.** Status can lag by up to the cache TTL, and a refresh still blocks waiting callers
+while probes run. The snapshot is per instance, so split deployments can briefly report different
+instances' local worker state. Cached status is not a monitoring or alerting signal; use Prometheus
+metrics for that.
+
+**Rejected.** Client-side deduplication only, because separate tabs and processes still hit the
+server. A scheduled probe loop, because an unused API would keep probing. Raising the dashboard poll
+interval, because it also delays the UI's own failure feedback.
+
+## ADR-023: Bounded automated retention cleanup on worker instances
+
+**Status:** accepted and implemented.
+
+**Context.** `outbox_events` and `job_events` are append-only. Published outbox rows are no longer
+needed for delivery correctness once `published_at` is set, and events of long-finished jobs are
+only needed within the incident-investigation window. The original design left this as manual SQL,
+which is easy to forget in a long-running deployment.
+
+**Decision.** Worker instances run `RetentionScheduler` with configuration under
+`retrybox.retention.*`: enabled by default, hourly sweep, 30-day windows for published outbox rows
+and events of terminal jobs, and a cap of 10 batches of 1,000 rows per table per run. Each batch
+appears as a single `DELETE ... USING` statement over a `FOR UPDATE SKIP LOCKED` CTE. Outbox cleanup
+requires `published_at IS NOT NULL` and `published_at < cutoff`. Event cleanup joins `jobs` and
+requires the job to be terminal (`COMPLETED`, `DEAD`, `CANCELLED`) with `completed_at < cutoff`,
+and the event's own `occurred_at < cutoff`. A database error stops that table's sweep for the run
+and is logged; the other table is still attempted. `V5` adds a partial index on published outbox
+timestamps. Jobs and attempts are never deleted.
+
+**Why.** A bounded, idempotent background sweep keeps append-only history from growing without
+bound while preserving the delivery contract: unpublished outbox rows are durable intents, active
+jobs keep their full event timeline, and recent terminal jobs remain inspectable in the UI. Running
+it on workers keeps maintenance off API-only instances. `SKIP LOCKED` and batching
+avoid long locks against job claiming and outbox publication, and concurrent workers are safe.
+
+**Trade-offs.** Retention is eventual, not exact; a row can live up to the sweep interval beyond the
+window. Failed or slow publications leave old unpublished outbox rows forever by design, which
+surfaces as backlog rather than silent loss. There is no archive before delete, and no per-tenant
+retention override.
+
+**Rejected.** A database cron extension or external job, because it adds deployment dependencies
+outside the application image. Deleting rows of active or recent terminal jobs, because the
+dashboard's detail view relies on their events. Time-based partitioning, because the data volume
+does not yet justify migration complexity.

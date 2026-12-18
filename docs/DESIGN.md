@@ -56,10 +56,11 @@ created by retry promotion and lease recovery. A single all-in-one instance runs
 | `job.application` | Submission, admission, cancellation, metrics, application exceptions and commands |
 | `outbox` | Outbox event model, repository contract, notification event factory |
 | `messaging` | RabbitMQ topology, publication, consumption, delivery metrics |
-| `execution` | Handler contract, registry, dispatcher, worker pool, execution and outcome recording |
+| `execution` | Handler contract, registry, execution policy hook, dispatcher, worker pool, execution and outcome recording |
 | `retry` | Failure classification, backoff policy, promotion of due retries |
 | `recovery` | Lease heartbeat, cancellation delivery, expired-lease sweeping |
-| `persistence` | All SQL and row mapping, including the outbox |
+| `maintenance` | Bounded background retention cleanup for aged outbox rows and terminal job events |
+| `persistence` | All SQL and row mapping, including the outbox and retention deletes |
 | `observability` | Database availability, job inventory gauges, and independent system status probes |
 | `platform` | JSON canonicalization, hashing, payload validation helpers, tenant allowlist access |
 | `config` | Typed properties, deployment limits, scheduler, clock, worker identity, OpenAPI |
@@ -160,6 +161,10 @@ dashboard queries. `V4__notify_job_changes.sql` adds an `AFTER INSERT` trigger o
 calls `pg_notify('retrybox_job_events', ...)` with the event id, tenant id, job id, event type,
 previous/new state, and timestamp. This notification is only for live dashboard streams, not job
 dispatch; workers still claim jobs through the database queue or RabbitMQ.
+
+`V5__add_retention_indexes.sql` adds a partial index on `outbox_events (published_at)` for published
+rows so the retention sweep finds aged rows without scanning unpublished delivery intents. The
+existing `job_events (occurred_at)` index from `V3` serves the terminal-event sweep.
 
 ## 6. Claiming
 
@@ -371,7 +376,10 @@ payload (type, tenant, reason) is stored in `outbox_events.payload` for audit.
 The ready queue configures a delivery limit of `consumer-max-retries + 1`, a dead-letter exchange,
 and a dead-letter routing key. Quorum queues provide durable replicated storage and broker-side
 delayed retry. The listener uses manual settlement, no default requeue, `consumers-per-queue` equal
-to worker concurrency, and `initial-credits` equal to `consumer-prefetch`.
+to worker concurrency, and `initial-credits` of 1 per consumer. Because handlers run synchronously
+on the consumer lane, one credit means a busy lane receives no further notifications; a long job
+cannot prefetch messages and block unrelated work behind it. Concurrency comes from the consumer
+count (`retrybox.worker.concurrency`), not from prefetching.
 
 The dead-letter queue is intentionally separate from application-level `DEAD` jobs. A dead-lettered
 notification is an operational signal; the job itself remains in PostgreSQL and is recovered by its
@@ -532,7 +540,7 @@ contracts win.
 
 1. Application context starts, Flyway migrates the schema, and RabbitMQ topology is declared when
    messaging is enabled.
-2. `WorkerRuntime` starts recovery and retry promotion (worker role only).
+2. `WorkerRuntime` starts recovery, retry promotion, and retention cleanup (worker role only).
 3. With messaging disabled, it schedules the database poll loop. With messaging enabled, listener
    containers consume notifications instead; the polling loop is not started.
 4. Each notification claims its job and submits the execution to the bounded pool. The listener
@@ -559,7 +567,8 @@ process readiness. Each probe fails soft, so one unhealthy dependency never make
 endpoint unavailable:
 
 - `database` — `UP` or `DOWN` from a `SELECT 1` probe with a 2-second timeout.
-- `outbox` — `available`, unpublished count, and age of the oldest unpublished row in seconds.
+- `outbox` — `available`, unpublished count, and age of the oldest unpublished row in seconds. The
+  count and minimum timestamp come from one aggregate query rather than two separate scans.
 - `broker` — `enabled`, `status` (`UP`, `DOWN`, or `DISABLED`), ready queue depth, consumer count,
   and dead-letter queue depth from AMQP management queue information.
 - `worker` — `enabled`, `mode` (`MESSAGING`, `POLLING`, or `DISABLED`), `running`,
@@ -567,6 +576,11 @@ endpoint unavailable:
   `RabbitBrokerStatusProbe` implements `BrokerStatusProbe` only when messaging is enabled. The
   worker snapshot describes only the responding process, so in split messaging deployments the
   dashboard uses `broker.consumers` to tell whether worker instances are connected.
+
+`SystemStatusService` caches the assembled snapshot for `retrybox.status.cache-ttl` (default `3s`;
+`0s` disables caching) and probes lazily on the next request after expiry. Concurrent callers share
+one probe pass, so multiple open dashboard tabs do not multiply database and broker calls. The
+snapshot is per instance and is not a cluster-wide health check.
 
 Readiness (`/actuator/health/readiness`) includes `readinessState` and `db`, so a container is not
 reported ready while PostgreSQL is unreachable. The dashboard uses `/api/system/status` rather than
@@ -614,8 +628,8 @@ and attempt MDC-style fields; the `prod` profile emits ECS JSON.
 ## 19. Testing strategy
 
 - Unit tests: state machine, retry policy, failure classification, canonical JSON/hash, executor
-  outcome resolution and fencing behavior, consumer settlement decisions, and outbox publication
-  behavior.
+  outcome resolution, policy hook ordering, and fencing behavior, consumer settlement decisions, and
+  outbox publication behavior.
 - Repository integration tests against `postgres:19-alpine3.25`: priority claiming, targeted
   claiming, concurrent `SKIP LOCKED` claims, lease fencing, recovery outcomes, retry promotion,
   manual retry, idempotency uniqueness, tenant-scoped listing, outbox claiming/backoff, and atomic
@@ -626,9 +640,16 @@ and attempt MDC-style fields; the `prod` profile emits ECS JSON.
   deployment-config responses, and SSE job streams receiving lifecycle events through PostgreSQL
   notifications.
 - System status tests: unit and API tests cover database-down probes, outbox backlog age, broker
-  disabled/up/down snapshots, and worker runtime modes without failing the status endpoint.
+  disabled/up/down snapshots, worker runtime modes without failing the status endpoint, the combined
+  outbox snapshot query, and status cache expiry (API tests set `cache-ttl=0s` to observe live
+  changes).
+- Retention tests: unit tests cover bounded batch limits, separate age windows, disabled cleanup,
+  and failure isolation per table; PostgreSQL integration tests prove only published outbox rows and
+  events of terminal jobs older than the cutoff are deleted.
 - Execution integration tests: real worker runtime completes jobs, invalid payloads go `DEAD`, and
   concurrent jobs produce one attempt each.
+- Consumer liveness test: a long-running handler occupies one consumer lane while another lane
+  drains quick jobs, proving notifications are not prefetched behind the blocked handler.
 - Messaging integration tests against `rabbitmq:4.4.1-management-alpine`: outbox publication,
   duplicate notification handling, concurrent duplicate notifications for the same job, republication
   after a simulated crash, poison-message and unknown-job dead-lettering, broker stop/restart with
@@ -730,27 +751,32 @@ The job itself remains authoritative in PostgreSQL. To recover:
 4. Purge only messages that have been investigated; a dead-letter queue is not a substitute for job
    state reconciliation.
 
-### 20.6 Outbox retention
+### 20.6 Retention cleanup
 
-Published outbox rows are retained for audit and troubleshooting. They are not needed for delivery
-correctness once `published_at` is set. Apply a bounded retention window during low traffic:
+Worker instances run `RetentionScheduler`, which deletes aged append-only history in bounded batches
+(`retrybox.retention.*`):
 
-```sql
-WITH expired AS (
-    SELECT id
-    FROM outbox_events
-    WHERE published_at < now() - interval '30 days'
-    ORDER BY published_at
-    LIMIT 10000
-)
-DELETE FROM outbox_events
-WHERE id IN (SELECT id FROM expired);
-```
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `enabled` | `true` | Turn the background sweep on or off |
+| `sweep-interval` | `1h` | Delay between sweeps |
+| `outbox-published-age` | `30d` | Delete published outbox rows older than this |
+| `terminal-event-age` | `30d` | Delete job events for terminal jobs completed before this age |
+| `batch-size` | `1000` | Maximum rows per delete statement |
+| `max-batches-per-run` | `10` | Maximum batches per table in one sweep |
 
-Run the statement repeatedly until it affects fewer than the batch size. Never delete rows where
-`published_at IS NULL`: those are the durable delivery intents. Size the window to the incident
-investigation period (for example, 7–30 days), monitor table bloat, and keep the partial dispatch
-index intact so cleanup does not slow publication.
+Each batch locks at most `batch-size` candidate rows with `FOR UPDATE SKIP LOCKED` and deletes them
+in one statement, so cleanup never blocks claim or publication and multiple workers can sweep
+concurrently. Outbox cleanup always requires `published_at IS NOT NULL`; unpublished rows are durable
+delivery intents and are never removed. Job-event cleanup joins the job row and deletes only events
+where the job is `COMPLETED`, `DEAD`, or `CANCELLED` and both the event and job completion are older
+than the cutoff, so active jobs keep their full timeline and recent terminal jobs stay inspectable.
+Jobs and attempts are not deleted.
+
+A database failure stops the affected table's sweep and is logged; the next scheduled sweep retries.
+A failed or slow outbox publish can still leave old unpublished rows, which is intentional and is a
+signal to investigate via `retrybox.outbox.pending` rather than data to delete. Choose windows to
+match the incident-investigation period and monitor table size and bloat.
 
 The broker dead-letter queue should have its own retention or manual review policy. Quorum queues do
 not expire messages by default, so an unreviewed dead-letter queue grows without bound.
@@ -767,7 +793,7 @@ Demo mode is opt-in and meant for local use, screenshots, and UI evaluation. It 
 `retrybox.demo.enabled` (default `false`) and `retrybox.demo.tenant` (default `demo`).
 `compose.yaml` turns it on for the API and worker containers; the `prod` profile leaves it off.
 Startup validation requires the demo tenant to be in `retrybox.tenants.allowed` when demo mode is
-enabled.
+enabled and rejects `retrybox.demo.enabled=true` when the `prod` profile is active.
 
 - `DemoDataSeeder` runs only when demo mode is enabled. It submits nine scenarios for the demo
   tenant through `JobService`: three quick completed jobs (email, report, file), a long-running
@@ -777,8 +803,10 @@ enabled.
   replay existing jobs instead of duplicating them. Seeding goes through the normal submission,
   outbox, RabbitMQ, and worker path, so attempts, events, leases, and notifications are real.
 - `DemoExecutionPolicy` lets demo payloads include a top-level `demo` object with `durationMs`,
-  `failFirstAttempts`, and `permanentFailure`. It is a no-op unless demo mode is enabled, so
-  production payloads containing a `demo` key behave like any other payload.
+  `failFirstAttempts`, and `permanentFailure`. It is a `JobExecutionPolicy` bean registered only
+  when demo mode is enabled and is invoked by `JobExecutor` before the job handler runs, so
+  production handlers contain no demo-mode branches. When demo mode is disabled the bean is absent
+  and a payload containing a `demo` key is handled like any other payload.
 - These scenarios are visible in the dashboard, which shows a "Demo simulator enabled" badge in
   its System card when `demoMode` is true.
 

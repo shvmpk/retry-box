@@ -21,7 +21,9 @@ public record RetryBoxProperties(
         @Valid @NotNull Tenants tenants,
         @Valid @NotNull Recovery recovery,
         @Valid @NotNull Messaging messaging,
-        @Valid @NotNull Demo demo) {
+        @Valid @NotNull Demo demo,
+        @Valid @NotNull Status status,
+        @Valid @NotNull Retention retention) {
 
     public record Worker(
             boolean enabled,
@@ -118,7 +120,24 @@ public record RetryBoxProperties(
             @NotNull Duration publishConfirmTimeout,
             @NotNull Duration publishInitialBackoff,
             @NotNull Duration publishMaxBackoff,
-            @Min(1) int consumerPrefetch,
             @NotNull Duration consumerRetryDelay,
             @Min(1) int consumerMaxRetries) {}
+
+    /**
+     * Operator-facing status snapshot settings. A short cache keeps multiple dashboard tabs from
+     * repeating the same database and broker probes on every poll; zero disables caching.
+     */
+    public record Status(@NotNull Duration cacheTtl) {}
+
+    /**
+     * Bounded background cleanup for append-only history. Unpublished outbox rows are never
+     * deleted, and job events are pruned only for terminal jobs older than the configured age.
+     */
+    public record Retention(
+            boolean enabled,
+            @NotNull Duration sweepInterval,
+            @NotNull Duration outboxPublishedAge,
+            @NotNull Duration terminalEventAge,
+            @Min(1) int batchSize,
+            @Min(1) int maxBatchesPerRun) {}
 }

@@ -45,7 +45,6 @@ import org.springframework.test.annotation.DirtiesContext;
             "retrybox.messaging.publish-confirm-timeout=2s",
             "retrybox.messaging.publish-initial-backoff=100ms",
             "retrybox.messaging.publish-max-backoff=1s",
-            "retrybox.messaging.consumer-prefetch=2",
             "retrybox.messaging.consumer-retry-delay=500ms",
             "retrybox.messaging.consumer-max-retries=4"
         })
