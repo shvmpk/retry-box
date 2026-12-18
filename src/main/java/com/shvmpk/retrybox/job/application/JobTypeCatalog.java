@@ -29,12 +29,7 @@ public class JobTypeCatalog {
     public Descriptor describe(JobType type) {
         RetryBoxProperties.RetryPolicyOverride policy = properties.retry().policyFor(type.policyKey());
         return new Descriptor(
-                type,
-                label(type),
-                description(type),
-                policy.defaultMaxAttempts(),
-                DEFAULT_PRIORITY,
-                template(type));
+                type, label(type), description(type), policy.defaultMaxAttempts(), DEFAULT_PRIORITY, template(type));
     }
 
     private static String label(JobType type) {
@@ -55,16 +50,19 @@ public class JobTypeCatalog {
 
     private static Map<String, Object> template(JobType type) {
         return switch (type) {
-            case EMAIL_NOTIFICATION -> Map.of(
-                    "recipient", "user@example.com",
-                    "subject", "Welcome",
-                    "template", "default");
-            case REPORT_GENERATION -> Map.of(
-                    "reportId", "report-2026-12",
-                    "format", "PDF");
-            case FILE_PROCESSING -> Map.of(
-                    "fileId", "file-123",
-                    "operation", "INDEX");
+            case EMAIL_NOTIFICATION ->
+                Map.of(
+                        "recipient", "user@example.com",
+                        "subject", "Welcome",
+                        "template", "default");
+            case REPORT_GENERATION ->
+                Map.of(
+                        "reportId", "report-2026-12",
+                        "format", "PDF");
+            case FILE_PROCESSING ->
+                Map.of(
+                        "fileId", "file-123",
+                        "operation", "INDEX");
         };
     }
 

@@ -3,6 +3,7 @@ package com.shvmpk.retrybox.outbox;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 public interface OutboxRepository {
@@ -21,4 +22,6 @@ public interface OutboxRepository {
     void markFailed(UUID eventId, Instant nextAttemptAt, String error);
 
     long countPending();
+
+    Optional<Instant> oldestPendingCreatedAt();
 }

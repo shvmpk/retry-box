@@ -4,9 +4,9 @@ import {
   ApiError,
   NetworkError,
   activityToChartRows,
-  checkReadiness,
   createApiClient,
   loadDeploymentConfig,
+  loadSystemStatus,
 } from "@/lib/api"
 
 const TENANT = "demo"
@@ -166,16 +166,41 @@ describe("createApiClient", () => {
   })
 })
 
-describe("checkReadiness", () => {
-  it("reports ready only when the probe is UP", async () => {
-    vi.stubGlobal("fetch", vi.fn(() => jsonResponse({ status: "UP" })))
-    await expect(checkReadiness(BASE_URL)).resolves.toBe("ready")
+describe("loadSystemStatus", () => {
+  it("loads system status without a tenant header and maps errors", async () => {
+    const fetchMock = mockFetch(() =>
+      jsonResponse({
+        generatedAt: "2026-12-17T09:00:00Z",
+        demoMode: false,
+        database: "UP",
+        outbox: { available: true, pending: 0, oldestPendingAgeSeconds: null },
+        broker: {
+          enabled: true,
+          status: "UP",
+          readyQueueDepth: 0,
+          consumers: 4,
+          deadLetterDepth: 0,
+        },
+        worker: {
+          enabled: false,
+          mode: "DISABLED",
+          running: false,
+          acceptingWork: false,
+          workerId: null,
+        },
+      }),
+    )
 
-    vi.stubGlobal("fetch", vi.fn(() => jsonResponse({ status: "OUT_OF_SERVICE" })))
-    await expect(checkReadiness(BASE_URL)).resolves.toBe("unavailable")
+    const status = await loadSystemStatus(BASE_URL)
+    expect(status.database).toBe("UP")
+    expect(status.broker.consumers).toBe(4)
+
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe(`${BASE_URL}/api/system/status`)
+    expect(init?.headers).toEqual({ Accept: "application/json, application/problem+json" })
 
     vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new TypeError("offline"))))
-    await expect(checkReadiness(BASE_URL)).resolves.toBe("unavailable")
+    await expect(loadSystemStatus(BASE_URL)).rejects.toBeInstanceOf(NetworkError)
   })
 })
 

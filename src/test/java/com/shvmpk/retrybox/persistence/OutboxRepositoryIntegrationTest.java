@@ -98,6 +98,24 @@ class OutboxRepositoryIntegrationTest extends PostgresTestSupport {
     }
 
     @Test
+    void reportsOldestUnpublishedOutboxCreatedAt() {
+        assertThat(outboxRepository.oldestPendingCreatedAt()).isEmpty();
+
+        OutboxEvent oldest = event(NOW, NOW.minusSeconds(120), "oldest");
+        OutboxEvent newer = event(NOW, NOW.minusSeconds(30), "newer");
+        outboxRepository.append(oldest);
+        outboxRepository.append(newer);
+
+        assertThat(outboxRepository.oldestPendingCreatedAt()).contains(NOW.minusSeconds(120));
+
+        outboxRepository.markPublished(oldest.id(), NOW);
+        assertThat(outboxRepository.oldestPendingCreatedAt()).contains(NOW.minusSeconds(30));
+
+        outboxRepository.markPublished(newer.id(), NOW);
+        assertThat(outboxRepository.oldestPendingCreatedAt()).isEmpty();
+    }
+
+    @Test
     void submissionWritesJobAndOutboxAtomically() {
         Job job = insertJob("atomic-submission");
 

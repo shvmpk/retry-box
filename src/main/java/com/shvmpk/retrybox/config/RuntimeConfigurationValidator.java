@@ -1,8 +1,8 @@
 package com.shvmpk.retrybox.config;
 
 import jakarta.annotation.PostConstruct;
-import java.util.regex.Pattern;
 import java.time.Duration;
+import java.util.regex.Pattern;
 import org.springframework.stereotype.Component;
 
 /**
@@ -45,8 +45,7 @@ public class RuntimeConfigurationValidator {
         }
         for (String tenant : tenants.allowed()) {
             if (tenant == null || !TENANT_ID.matcher(tenant).matches()) {
-                throw new IllegalStateException(
-                        "retrybox.tenants.allowed contains an invalid tenant id: " + tenant);
+                throw new IllegalStateException("retrybox.tenants.allowed contains an invalid tenant id: " + tenant);
             }
         }
 

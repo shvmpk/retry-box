@@ -1,6 +1,7 @@
 package com.shvmpk.retrybox.execution;
 
 import com.shvmpk.retrybox.config.RetryBoxProperties;
+import com.shvmpk.retrybox.observability.WorkerStatusProbe;
 import com.shvmpk.retrybox.recovery.RecoveryScheduler;
 import com.shvmpk.retrybox.retry.RetryScheduler;
 import java.util.concurrent.ScheduledFuture;
@@ -21,7 +22,7 @@ import org.springframework.stereotype.Component;
  * silently discarded.
  */
 @Component
-public class WorkerRuntime implements SmartLifecycle {
+public class WorkerRuntime implements SmartLifecycle, WorkerStatusProbe {
 
     private static final Logger log = LoggerFactory.getLogger(WorkerRuntime.class);
 
@@ -116,6 +117,16 @@ public class WorkerRuntime implements SmartLifecycle {
     @Override
     public boolean isRunning() {
         return running.get();
+    }
+
+    @Override
+    public boolean isWorkerRunning() {
+        return config.enabled() && running.get();
+    }
+
+    @Override
+    public boolean isAcceptingWork() {
+        return config.enabled() && workerState.isAcceptingWork();
     }
 
     @Override

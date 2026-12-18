@@ -36,8 +36,7 @@ public class DemoExecutionPolicy {
         }
 
         if (demo.path("permanentFailure").asBoolean(false)) {
-            throw new PermanentJobException(
-                    "Simulated permanent failure for demo job " + context.jobId());
+            throw new PermanentJobException("Simulated permanent failure for demo job " + context.jobId());
         }
 
         int failFirstAttempts = Math.max(0, demo.path("failFirstAttempts").asInt(0));

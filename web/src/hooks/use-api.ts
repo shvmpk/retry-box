@@ -2,7 +2,7 @@ import { useMemo } from "react"
 
 import { useJobEventStream } from "@/hooks/use-job-event-stream"
 import { usePolledResource } from "@/hooks/use-polled-resource"
-import { checkReadiness, createApiClient } from "@/lib/api"
+import { createApiClient, loadSystemStatus } from "@/lib/api"
 import { useAppStore } from "@/stores/app-store"
 import type { JobFilter, JobStatus } from "@/types/api"
 import { ACTIVE_STATUSES, TERMINAL_STATUSES } from "@/types/api"
@@ -111,9 +111,9 @@ export function useJobEvents(id: string | undefined, enabled: boolean, pollMs = 
   )
 }
 
-export function useReadiness() {
+export function useSystemStatus() {
   const autoRefresh = useAppStore((state) => state.autoRefresh)
-  return usePolledResource((signal) => checkReadiness("", signal), [], {
+  return usePolledResource((signal) => loadSystemStatus("", signal), [], {
     intervalMs: autoRefresh ? 10_000 : 0,
   })
 }

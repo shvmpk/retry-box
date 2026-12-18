@@ -32,9 +32,7 @@ class DemoExecutionPolicyTest {
     void isNoOpWhenDemoModeIsDisabled() {
         DemoExecutionPolicy policy = new DemoExecutionPolicy(TestProperties.defaults());
         JobExecutionContext context = context(
-                "{\"demo\":{\"durationMs\":5000,\"failFirstAttempts\":5,\"permanentFailure\":true}}",
-                1,
-                () -> false);
+                "{\"demo\":{\"durationMs\":5000,\"failFirstAttempts\":5,\"permanentFailure\":true}}", 1, () -> false);
 
         assertThatCode(() -> policy.simulate(context)).doesNotThrowAnyException();
     }
@@ -66,8 +64,7 @@ class DemoExecutionPolicyTest {
         DemoExecutionPolicy policy = enabledPolicy();
         AtomicInteger checks = new AtomicInteger();
         BooleanSupplier cancellation = () -> checks.incrementAndGet() >= 2;
-        JobExecutionContext context =
-                context("{\"demo\":{\"durationMs\":5000}}", 1, cancellation);
+        JobExecutionContext context = context("{\"demo\":{\"durationMs\":5000}}", 1, cancellation);
 
         long started = System.nanoTime();
         assertThatThrownBy(() -> policy.simulate(context))
@@ -90,17 +87,14 @@ class DemoExecutionPolicyTest {
         assertThatThrownBy(() -> policy.simulate(context(payload, 2, () -> false)))
                 .isInstanceOf(RetryableJobException.class)
                 .hasMessageContaining("attempt 2 of 2");
-        assertThatCode(() -> policy.simulate(context(payload, 3, () -> false)))
-                .doesNotThrowAnyException();
+        assertThatCode(() -> policy.simulate(context(payload, 3, () -> false))).doesNotThrowAnyException();
     }
 
     @Test
     void throwsPermanentFailureWhenRequested() {
         DemoExecutionPolicy policy = enabledPolicy();
-        JobExecutionContext context = context(
-                "{\"demo\":{\"permanentFailure\":true,\"failFirstAttempts\":2}}",
-                1,
-                () -> false);
+        JobExecutionContext context =
+                context("{\"demo\":{\"permanentFailure\":true,\"failFirstAttempts\":2}}", 1, () -> false);
 
         assertThatThrownBy(() -> policy.simulate(context))
                 .isInstanceOf(PermanentJobException.class)
@@ -111,7 +105,8 @@ class DemoExecutionPolicyTest {
     void handlersRunPolicyAfterPayloadValidation() throws Exception {
         DemoExecutionPolicy policy = enabledPolicy();
         EmailNotificationJobHandler email = new EmailNotificationJobHandler(policy);
-        String emailPayload = "{\"recipient\":\"user@example.com\",\"subject\":\"Hello\",\"demo\":{\"failFirstAttempts\":1}}";
+        String emailPayload =
+                "{\"recipient\":\"user@example.com\",\"subject\":\"Hello\",\"demo\":{\"failFirstAttempts\":1}}";
 
         assertThatThrownBy(() -> email.handle(context(emailPayload, 1, () -> false)))
                 .isInstanceOf(RetryableJobException.class);
@@ -154,12 +149,10 @@ class DemoExecutionPolicyTest {
     }
 
     private DemoExecutionPolicy enabledPolicy() {
-        return new DemoExecutionPolicy(
-                TestProperties.withDemo(new RetryBoxProperties.Demo(true, "demo")));
+        return new DemoExecutionPolicy(TestProperties.withDemo(new RetryBoxProperties.Demo(true, "demo")));
     }
 
-    private JobExecutionContext context(
-            String payload, int attemptNumber, BooleanSupplier cancellationRequested) {
+    private JobExecutionContext context(String payload, int attemptNumber, BooleanSupplier cancellationRequested) {
         Job job = JobFixtures.job(
                 UUID.randomUUID(),
                 JobType.EMAIL_NOTIFICATION,

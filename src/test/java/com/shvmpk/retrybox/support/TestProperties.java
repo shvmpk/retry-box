@@ -42,24 +42,12 @@ public final class TestProperties {
     public static RetryBoxProperties withRetry(RetryBoxProperties.Retry retry) {
         RetryBoxProperties base = defaults();
         return new RetryBoxProperties(
-                base.worker(),
-                retry,
-                base.admission(),
-                base.tenants(),
-                base.recovery(),
-                base.messaging(),
-                base.demo());
+                base.worker(), retry, base.admission(), base.tenants(), base.recovery(), base.messaging(), base.demo());
     }
 
     public static RetryBoxProperties withDemo(RetryBoxProperties.Demo demo) {
         RetryBoxProperties base = defaults();
         return new RetryBoxProperties(
-                base.worker(),
-                base.retry(),
-                base.admission(),
-                base.tenants(),
-                base.recovery(),
-                base.messaging(),
-                demo);
+                base.worker(), base.retry(), base.admission(), base.tenants(), base.recovery(), base.messaging(), demo);
     }
 }

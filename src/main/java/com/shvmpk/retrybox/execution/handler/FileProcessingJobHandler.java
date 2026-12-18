@@ -27,6 +27,7 @@ public class FileProcessingJobHandler implements JobHandler {
     public FileProcessingJobHandler(DemoExecutionPolicy demoExecutionPolicy) {
         this.demoExecutionPolicy = demoExecutionPolicy;
     }
+
     private static final Set<String> SUPPORTED_OPERATIONS = Set.of("INDEX", "SCAN", "TRANSCRIBE");
 
     @Override

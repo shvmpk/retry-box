@@ -331,6 +331,12 @@ windowed lifecycle counts, and server limits) and `GET /api/dashboard/activity?h
 `api:8080`, so the browser has one origin. There are no dashboard write endpoints; the console
 reuses the existing job endpoints for submit, cancel, and retry.
 
+**Update: server-driven configuration.** The console now loads `GET /api/config` once at startup
+for the allowed tenants and default tenant, effective submission limits, and the job-type catalog
+with starter payload templates. Tenant and type lists are no longer hardcoded in the SPA, and
+tenant-scoped requests must use a tenant from `retrybox.tenants.allowed`. The endpoint is
+read-only and part of the same internal, unauthenticated v1 surface.
+
 **Why.** Operators need one place to see backlog health and job history without assembling curl
 commands. A separate static container keeps the API image and CORS model unchanged. The read model
 lives in the existing repository layer, so tenant scoping and indexes stay in one codebase.
@@ -386,3 +392,73 @@ changes. An in-memory API event bus, because worker transitions commit in anothe
 topic for dashboard updates, because the broker queue is reserved for waking workers. PostgreSQL
 `LISTEN/NOTIFY` as the primary job dispatch mechanism, because it is best-effort and would weaken the
 durable outbox and claim model.
+
+## ADR-020: Independent system status reporting for the operator console
+
+**Status:** accepted and implemented.
+
+**Context.** The overview screen originally polled `/actuator/health/readiness` and showed one
+API-ready dot. That is the right contract for container health checks, but it cannot tell an
+operator which dependency is unhealthy. In a split deployment an API-only container reports ready
+while workers or RabbitMQ may be down.
+
+**Decision.** Add `GET /api/system/status` for the dashboard. It returns `generatedAt`, `demoMode`,
+and independently probed snapshots for the database (`SELECT 1` with a 2-second timeout), outbox
+(unpublished count and oldest age), broker (enabled/up/down/disabled, ready queue depth, consumer
+count, dead-letter depth), and the local worker runtime (enabled, mode, running, accepting work,
+worker id). Probe failures degrade to `DOWN`, `Unavailable`, or null fields instead of failing the
+endpoint. `WorkerRuntime` implements `WorkerStatusProbe`; `RabbitBrokerStatusProbe` implements
+`BrokerStatusProbe` only when messaging is enabled, keeping execution and messaging types out of
+the observability package and controller. The readiness health group remains for container
+orchestration and now includes `readinessState` and `db`.
+
+**Why.** Operators need to distinguish an API reachability problem from a database outage, outbox
+backlog, broker outage, or missing consumers. In messaging mode the dashboard uses
+`broker.consumers` to tell whether worker instances are connected, because an API-only process
+cannot observe worker processes directly. Keeping this view separate from readiness preserves the
+binary semantics orchestrators expect while giving the console component-level detail.
+
+**Trade-offs.** Each poll runs short database queries and AMQP management queue inspection; the
+dashboard polls it every 10 seconds per open tab while auto-refresh is on, so it is intended for
+the internal console rather than high-frequency external monitoring. Worker fields describe only
+the responding process. Like the rest of the v1 console, the endpoint is unauthenticated and
+exposes deployment-level operational metadata on the same trusted network.
+
+**Rejected.** Overloading `/actuator/health/readiness` with detailed UI payloads, because readiness
+is a health-check contract and should stay a stable binary signal. Separate endpoints per
+dependency, because the System card needs one consistent snapshot and one request cadence. Relying
+only on Prometheus, because the console needs a human-readable summary without a metrics stack.
+Reporting local worker state only, because API-only deployments would always show workers disabled
+even while separate workers are consuming.
+
+## ADR-021: Opt-in demo mode seeds through the real service path
+
+**Status:** accepted and implemented.
+
+**Decision.** Demo mode is controlled by `retrybox.demo.enabled` (default `false`) and
+`retrybox.demo.tenant` (default `demo`). Local Compose enables it for the demo tenant; the `prod`
+profile keeps it off. `DemoDataSeeder` runs only when demo mode is enabled and submits nine
+scenarios through `JobService` using deterministic idempotency keys and stable payloads, so
+restarts and concurrent instances replay existing jobs instead of duplicating them. The scenarios
+cover every visible job state, including a long-running job, a retry-wait job that fails once, a
+dead job, future-scheduled jobs, and a cancelled job. `DemoExecutionPolicy` honors optional
+top-level `demo` payload hints (`durationMs`, `failFirstAttempts`, `permanentFailure`) only when
+demo mode is enabled. Startup validation requires the demo tenant to appear in
+`retrybox.tenants.allowed` when demo mode is on.
+
+**Why.** Screenshots, local evaluation, and UI work need realistic jobs with real attempts, events,
+leases, cancellations, and outbox records. Submitting through `JobService` exercises the same
+transactional writes, outbox publication, RabbitMQ delivery, and worker execution as user traffic,
+so the demo cannot drift from production behavior. Local Compose can therefore be started from an
+empty volume and immediately show meaningful dashboard states.
+
+**Trade-offs.** Job handlers call `DemoExecutionPolicy`, which is a no-op outside demo mode; this is
+a small amount of demonstration code carried in production. Scheduled scenarios can race on first
+concurrent startup; deterministic idempotency keys and replay handling keep the result idempotent.
+Demo jobs remain in the demo tenant until its volume is removed (`docker compose down -v`).
+
+**Rejected.** Inserting rows directly with SQL or migrations, because that would fabricate state
+without attempts, events, or outbox notifications and could diverge from invariants. Shipping
+checked-in database dumps, because they rot with schema migrations and skip the live execution
+path. Hardcoding sample data in the dashboard, because the console should only display server
+state.

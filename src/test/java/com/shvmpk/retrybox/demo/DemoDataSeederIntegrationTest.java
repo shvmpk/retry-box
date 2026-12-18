@@ -70,23 +70,20 @@ class DemoDataSeederIntegrationTest extends PostgresTestSupport {
                 .hasSize(1)
                 .allSatisfy(job -> assertThat(job.type()).isEqualTo(JobType.EMAIL_NOTIFICATION));
 
-        assertThat(page.items())
-                .anySatisfy(job -> {
-                    assertThat(job.type()).isEqualTo(JobType.FILE_PROCESSING);
-                    assertThat(job.maxAttempts()).isEqualTo(1);
-                    assertThat(demoField(job, "failFirstAttempts").asInt()).isEqualTo(1);
-                });
-        assertThat(page.items())
-                .anySatisfy(job -> {
-                    assertThat(job.type()).isEqualTo(JobType.FILE_PROCESSING);
-                    assertThat(demoField(job, "durationMs").asLong()).isEqualTo(420000);
-                });
-        assertThat(page.items())
-                .anySatisfy(job -> {
-                    assertThat(job.type()).isEqualTo(JobType.REPORT_GENERATION);
-                    assertThat(demoField(job, "failFirstAttempts").asInt()).isEqualTo(1);
-                    assertThat(demoField(job, "durationMs").asLong()).isEqualTo(250);
-                });
+        assertThat(page.items()).anySatisfy(job -> {
+            assertThat(job.type()).isEqualTo(JobType.FILE_PROCESSING);
+            assertThat(job.maxAttempts()).isEqualTo(1);
+            assertThat(demoField(job, "failFirstAttempts").asInt()).isEqualTo(1);
+        });
+        assertThat(page.items()).anySatisfy(job -> {
+            assertThat(job.type()).isEqualTo(JobType.FILE_PROCESSING);
+            assertThat(demoField(job, "durationMs").asLong()).isEqualTo(420000);
+        });
+        assertThat(page.items()).anySatisfy(job -> {
+            assertThat(job.type()).isEqualTo(JobType.REPORT_GENERATION);
+            assertThat(demoField(job, "failFirstAttempts").asInt()).isEqualTo(1);
+            assertThat(demoField(job, "durationMs").asLong()).isEqualTo(250);
+        });
 
         Instant now = clock.instant();
         assertThat(page.items())

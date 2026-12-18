@@ -14,7 +14,12 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
-@SpringBootTest(properties = {"retrybox.worker.enabled=false", "retrybox.messaging.enabled=false", "retrybox.tenants.allowed=demo,tenant-b"})
+@SpringBootTest(
+        properties = {
+            "retrybox.worker.enabled=false",
+            "retrybox.messaging.enabled=false",
+            "retrybox.tenants.allowed=demo,tenant-b"
+        })
 @AutoConfigureMockMvc
 class DashboardApiIntegrationTest extends PostgresTestSupport {
 

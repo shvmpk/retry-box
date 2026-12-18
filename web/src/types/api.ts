@@ -187,3 +187,38 @@ export const ACTIVE_STATUSES: ReadonlySet<JobStatus> = new Set([
   "RUNNING",
   "RETRY_WAIT",
 ])
+
+export type DependencyStatus = "UP" | "DOWN"
+export type BrokerHealthStatus = "UP" | "DOWN" | "DISABLED"
+export type WorkerMode = "MESSAGING" | "POLLING" | "DISABLED"
+
+export interface OutboxStatus {
+  available: boolean
+  pending: number | null
+  oldestPendingAgeSeconds: number | null
+}
+
+export interface BrokerStatus {
+  enabled: boolean
+  status: BrokerHealthStatus
+  readyQueueDepth: number | null
+  consumers: number | null
+  deadLetterDepth: number | null
+}
+
+export interface WorkerStatus {
+  enabled: boolean
+  mode: WorkerMode
+  running: boolean
+  acceptingWork: boolean
+  workerId: string | null
+}
+
+export interface SystemStatus {
+  generatedAt: string
+  demoMode: boolean
+  database: DependencyStatus
+  outbox: OutboxStatus
+  broker: BrokerStatus
+  worker: WorkerStatus
+}

@@ -8,10 +8,7 @@ import java.util.List;
 import java.util.Map;
 
 public record DeploymentConfigResponse(
-        LimitsResponse limits,
-        List<String> tenants,
-        String defaultTenant,
-        List<JobTypeResponse> jobTypes) {
+        LimitsResponse limits, List<String> tenants, String defaultTenant, List<JobTypeResponse> jobTypes) {
 
     public static DeploymentConfigResponse from(
             DeploymentLimits.Limits limits, RetryBoxProperties.Tenants tenants, List<JobTypeCatalog.Descriptor> types) {

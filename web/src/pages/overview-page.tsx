@@ -22,8 +22,8 @@ import { Skeleton } from "@/components/ui/skeleton"
 import {
   useDashboardActivity,
   useDashboardSummary,
-  useReadiness,
   useRecentJobs,
+  useSystemStatus,
 } from "@/hooks/use-api"
 import { formatAgeSeconds, formatNumber, formatRelative } from "@/lib/format"
 
@@ -32,17 +32,20 @@ export function OverviewPage() {
   const summary = useDashboardSummary()
   const activity = useDashboardActivity(rangeHours)
   const recentJobs = useRecentJobs(8)
-  const readiness = useReadiness()
+  const systemStatus = useSystemStatus()
 
   const refreshAll = () => {
     void summary.refresh()
     void activity.refresh()
     void recentJobs.refresh()
-    void readiness.refresh()
+    void systemStatus.refresh()
   }
 
   const isRefreshing =
-    summary.isRefreshing || activity.isRefreshing || recentJobs.isRefreshing || readiness.isRefreshing
+    summary.isRefreshing ||
+    activity.isRefreshing ||
+    recentJobs.isRefreshing ||
+    systemStatus.isRefreshing
 
   const latestUpdate = Math.max(
     summary.updatedAt ?? 0,
@@ -208,8 +211,11 @@ export function OverviewPage() {
         </div>
         <div>
           <SystemCard
-            readiness={readiness.data ?? "unknown"}
-            checkedAt={readiness.updatedAt}
+            status={systemStatus.data}
+            error={systemStatus.error}
+            isLoading={systemStatus.isLoading}
+            checkedAt={systemStatus.updatedAt}
+            onRetry={() => void systemStatus.refresh()}
             apiOrigin={typeof window === "undefined" ? "" : window.location.origin}
           />
         </div>

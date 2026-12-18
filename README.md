@@ -25,7 +25,7 @@ RetryBox handles the hard parts:
 - **Horizontal scaling.** Run many API and worker instances against one database and one broker.
 - **Safe client retries.** `Idempotency-Key` returns the original job instead of creating a duplicate.
 - **Tenant isolation.** Every query is scoped by `X-Tenant-Id`, with a limit on pending work.
-- **Operability.** Metrics, readiness probes, job events, and attempt history are built in.
+- **Operability.** Metrics, readiness probes, `/api/system/status`, job events, and attempt history are built in.
 - **Operator dashboard.** A React console shows tenant inventory, backlog age, hourly activity,
   recent jobs, and full lifecycle detail with submit, cancel, retry, and live job updates over SSE
   with a polling fallback.
@@ -107,6 +107,10 @@ Swagger UI is at `http://localhost:8080/swagger-ui.html`. Metrics are at
 `http://localhost:8080/actuator/prometheus`. The RabbitMQ UI uses `retrybox` / `retrybox`.
 The dashboard at `http://localhost:3000` proxies those same paths to the API.
 
+`compose.yaml` enables demo mode (`RETRYBOX_DEMO_ENABLED=true`) for the `demo` tenant so the stack
+populates realistic scenarios on first start through `JobService` and the real outbox, RabbitMQ,
+and worker execution path. Demo mode is off by default and in the `prod` profile.
+
 Follow the logs:
 
 ```bash
@@ -118,7 +122,7 @@ docker compose logs -f api worker
 ```bash
 curl -sS -X POST http://localhost:8080/api/jobs \
   -H 'Content-Type: application/json' \
-  -H 'X-Tenant-Id: tenant-a' \
+  -H 'X-Tenant-Id: demo' \
   -H 'Idempotency-Key: welcome-email-42' \
   -d '{
     "type": "EMAIL_NOTIFICATION",
@@ -129,28 +133,32 @@ curl -sS -X POST http://localhost:8080/api/jobs \
 Use the returned job id to inspect, cancel, or retry:
 
 ```bash
-curl -sS http://localhost:8080/api/jobs/<job-id> -H 'X-Tenant-Id: tenant-a'
-curl -sS http://localhost:8080/api/jobs/<job-id>/attempts -H 'X-Tenant-Id: tenant-a'
-curl -sS -X POST http://localhost:8080/api/jobs/<job-id>/cancel -H 'X-Tenant-Id: tenant-a'
-curl -sS -X POST http://localhost:8080/api/jobs/<job-id>/retry -H 'X-Tenant-Id: tenant-a'
+curl -sS http://localhost:8080/api/jobs/<job-id> -H 'X-Tenant-Id: demo'
+curl -sS http://localhost:8080/api/jobs/<job-id>/attempts -H 'X-Tenant-Id: demo'
+curl -sS -X POST http://localhost:8080/api/jobs/<job-id>/cancel -H 'X-Tenant-Id: demo'
+curl -sS -X POST http://localhost:8080/api/jobs/<job-id>/retry -H 'X-Tenant-Id: demo'
 ```
 
 The retry endpoint is for jobs that reached `DEAD`.
 
 ### Open the dashboard
 
-The operator console is at `http://localhost:3000`. It is scoped to the tenant chosen in the top
-bar, which is stored in local storage and sent as `X-Tenant-Id`:
+The operator console is at `http://localhost:3000`. At startup it fetches `/api/config` for
+configured tenants, submission limits, and job-type templates, then scopes requests to an enabled
+tenant (defaulting to the first configured tenant, `demo` in local Compose) sent as `X-Tenant-Id`.
+Requests for unconfigured tenants are rejected with `400 Bad Request`:
 
 - **Overview** — job counts by status, the age of the oldest due pending job, average attempt
-  duration, retry rate, hourly activity, recent jobs, and readiness.
-- **Jobs** — filter by status and type, page through results, submit a job, or cancel and retry
-  from row actions. Filters and pagination live in the URL.
+  duration, retry rate, hourly activity, recent jobs, and the System card (`/api/system/status`)
+  reporting API, PostgreSQL, worker, RabbitMQ broker, and outbox status separately.
+- **Jobs** — filter by status and server-configured type, page through results, submit a job using
+  server-provided templates and limits, or cancel and retry from row actions. Filters and
+  pagination live in the URL.
 - **Job detail** — lifecycle timestamps, inert payload JSON, attempt history, event timeline,
   cancellation requests, and dead-job retries. Active jobs update live over SSE and fall back to
   polling if the stream is unavailable.
-- **Settings** — tenant, refresh cadence, theme, a connection check, and links to Swagger UI,
-  metrics, and RabbitMQ management.
+- **Settings** — allowed tenant selection, refresh cadence, theme, a connection check, reset to the
+  deployment default tenant, and links to Swagger UI, metrics, and RabbitMQ management.
 
 The dashboard is internal-only and has no authentication in v1. `X-Tenant-Id` is an API boundary,
 not authorization, so run it on a trusted network. For a screenshot-by-screenshot walkthrough of
@@ -255,6 +263,9 @@ Every setting can be overridden with an environment variable. The most important
 | `RETRYBOX_WORKER_ENABLED` | `true` | Job claiming and execution |
 | `RETRYBOX_WORKER_CONCURRENCY` | `4` | Handlers that can run at once |
 | `RETRYBOX_WORKER_QUEUE_CAPACITY` | `4` | Extra claimed jobs waiting for a thread; `0` is direct handoff |
+| `RETRYBOX_ALLOWED_TENANTS` | `demo` | Comma-separated tenant allowlist; the first entry is the dashboard default |
+| `RETRYBOX_DEMO_ENABLED` | `false` | Opt-in demo seeder and payload simulator (`true` in `compose.yaml`, `false` in `prod`) |
+| `RETRYBOX_DEMO_TENANT` | `demo` | Tenant used by the demo seeder (must be in `RETRYBOX_ALLOWED_TENANTS` when demo mode is on) |
 | `RETRYBOX_HTTP_PORT` | `8080` | HTTP port |
 
 The AMQP 1.0 client uses `spring.amqp.rabbitmq.*` internally, not the older `spring.rabbitmq.*` keys.
@@ -274,7 +285,18 @@ SPRING_PROFILES_ACTIVE=prod ./mvnw spring-boot:run
 
 ## Observability
 
-Prometheus metrics are at `/actuator/prometheus`. The most useful signals are:
+Two unauthenticated endpoints support the dashboard and operational checks:
+
+- `GET /api/config`: deployment limits, allowed tenants, `defaultTenant`, and the job-type catalog
+  with starter templates.
+- `GET /api/system/status`: independent probes for PostgreSQL (`database`), outbox pending count and
+  oldest age (`outbox`), RabbitMQ queue depths and consumer count (`broker`), and local worker
+  runtime state (`worker`). In messaging mode with separate API and worker containers, the dashboard
+  uses `broker.consumers` to tell whether workers are connected; in database-polling mode, `worker`
+  reflects only the local API process.
+
+`/actuator/health/readiness` includes both `readinessState` and `db`. Prometheus metrics are at
+`/actuator/prometheus`. The most useful signals are:
 
 - `retrybox_outbox_pending`: committed notifications not yet accepted by RabbitMQ.
 - `retrybox_messaging_queue_depth{queue="retrybox.jobs.ready"}`: work waiting for consumers.
@@ -283,7 +305,7 @@ Prometheus metrics are at `/actuator/prometheus`. The most useful signals are:
 
 If a dependency is down, the affected gauge reports `NaN` instead of failing the scrape. The runbook
 for broker restarts, worker loss, and dead-letter recovery is in
-[`docs/design.md`](docs/design.md#20-operational-notes).
+[`docs/DESIGN.md`](docs/DESIGN.md#20-operational-notes).
 
 ## Tests, CI, and load testing
 
@@ -318,15 +340,17 @@ finish, using the same HTTP path as a real client.
 
 ```bash
 docker compose up --build -d
-k6 run load/k6/job-load.js
+TENANT=demo k6 run load/k6/job-load.js
 
-VUS=50 DURATION=30s k6 run load/k6/job-load.js
+TENANT=demo VUS=50 DURATION=30s k6 run load/k6/job-load.js
 
 docker compose down -v
 ```
 
-Set `VUS`, `DURATION`, `BASE_URL`, or `TENANT` to change the run. The scenario fails if more than 1%
-of checks fail, submission p95 exceeds 1 second, or completion p95 exceeds 15 seconds.
+Set `VUS`, `DURATION`, `BASE_URL`, or `TENANT` to change the run (`TENANT` defaults to `k6-load` in
+the script, so pass `TENANT=demo` or add `k6-load` to `RETRYBOX_ALLOWED_TENANTS` when targeting the
+default Compose stack). The scenario fails if more than 1% of checks fail, submission p95 exceeds
+1 second, or completion p95 exceeds 15 seconds.
 
 Example runs on a local Apple Silicon host:
 
@@ -343,5 +367,5 @@ These numbers show behavior, not a capacity guarantee.
   dialog, control, status, and error state, with real screenshots in `docs/images/`.
 - [`docs/DESIGN_DECISIONS.md`](docs/DESIGN_DECISIONS.md) — decisions, trade-offs, and rejected
   alternatives in plain English.
-- [`docs/design.md`](docs/design.md) — the full design, schema, lifecycle, failure behavior, and
+- [`docs/DESIGN.md`](docs/DESIGN.md) — the full design, schema, lifecycle, failure behavior, and
   operational runbook.

@@ -60,9 +60,10 @@ created by retry promotion and lease recovery. A single all-in-one instance runs
 | `retry` | Failure classification, backoff policy, promotion of due retries |
 | `recovery` | Lease heartbeat, cancellation delivery, expired-lease sweeping |
 | `persistence` | All SQL and row mapping, including the outbox |
-| `observability` | Database availability and job inventory gauges |
-| `platform` | JSON canonicalization, hashing, payload validation helpers |
-| `config` | Typed properties, scheduler, clock, worker identity, OpenAPI |
+| `observability` | Database availability, job inventory gauges, and independent system status probes |
+| `platform` | JSON canonicalization, hashing, payload validation helpers, tenant allowlist access |
+| `config` | Typed properties, deployment limits, scheduler, clock, worker identity, OpenAPI |
+| `demo` | Opt-in demo seeder, disabled by default |
 
 ArchUnit enforces that the `job` core does not depend on adapters, that `job.domain` is independent
 of `job.application` and the repository port, that `api` does not reach into persistence or execution
@@ -440,9 +441,11 @@ reformat the stored text representation; semantic JSON comparison is required by
 
 ## 14. API
 
-All endpoints use `X-Tenant-Id`, which is validated and every query is tenant-scoped. The job stream
-also accepts the tenant as a validated `tenantId` query parameter because browser `EventSource`
-cannot set custom headers; the header takes precedence when both are present.
+Tenant-scoped endpoints use `X-Tenant-Id`, which must be a valid id in `retrybox.tenants.allowed`;
+every query is tenant-scoped. The job stream also accepts the tenant as a validated `tenantId`
+query parameter because browser `EventSource` cannot set custom headers; the header takes
+precedence when both are present. `GET /api/config` and `GET /api/system/status` are
+deployment-wide, read-only dashboard/operational endpoints and do not require a tenant header.
 
 | Method | Path | Result |
 | --- | --- | --- |
@@ -456,6 +459,19 @@ cannot set custom headers; the header takes precedence when both are present.
 | `GET` | `/api/jobs/{id}/stream` | `text/event-stream` live lifecycle updates for one job |
 | `GET` | `/api/dashboard/summary` | Tenant status counts, backlog age, windowed metrics, limits |
 | `GET` | `/api/dashboard/activity?hours=1..168` | Zero-filled hourly lifecycle buckets |
+| `GET` | `/api/config` | Dashboard deployment configuration |
+| `GET` | `/api/system/status` | Independent database, outbox, broker, and worker status |
+
+`GET /api/config` returns effective submission `limits` (`maxAttempts`, `maxPayloadBytes`,
+`maxPageSize`, `priorityMax`, `maxPendingPerTenant`, `supportedPayloadSchemaVersion`), the
+`tenants` allowlist, `defaultTenant` (the first configured tenant), and the job-type catalog with
+`type`, `label`, `description`, `defaultMaxAttempts`, `defaultPriority`, and a starter payload
+`template` for each type. The dashboard fetches it before rendering so tenant choices, filters,
+validation bounds, and templates stay aligned with server configuration.
+
+`GET /api/system/status` returns `generatedAt`, `demoMode`, `database`, `outbox`, `broker`, and
+`worker` snapshots as described in section 17. It returns `200` with degraded fields when a
+dependency is down instead of failing the whole response.
 
 The job stream verifies ownership before opening the emitter, sends a `ready` event, and then sends
 `job-change` events for insertions into `job_events`. Each API instance subscribes to the PostgreSQL
@@ -486,7 +502,7 @@ Errors use RFC 9457 `application/problem+json` with a stable `urn:retrybox:probl
 
 | Status | Type | Cause |
 | --- | --- | --- |
-| `400` | `validation-failed` / `invalid-request` | Invalid body, enum, JSON, tenant, or page |
+| `400` | `validation-failed` / `invalid-request` | Invalid body, enum, JSON, tenant (including tenant outside `retrybox.tenants.allowed`), or page |
 | `404` | `job-not-found` | Missing job or job in another tenant |
 | `409` | `idempotency-conflict` | Same key, different request hash |
 | `409` | `invalid-job-state` | Cancel/retry not allowed from current state |
@@ -500,6 +516,10 @@ contracts win.
 ## 15. Admission and validation
 
 - Tenant id: `[A-Za-z0-9_-]{1,64}`.
+- Tenant allowlist: every tenant-scoped request must use a tenant in `retrybox.tenants.allowed`
+  (default `demo`; the first entry is the dashboard default). Startup rejects an empty allowlist or
+  an invalid tenant id. Demo mode requires `retrybox.demo.tenant` (default `demo`) to appear in the
+  allowlist.
 - Idempotency key: at most 128 characters; blank is treated as absent.
 - Canonical payload: at most `max-payload-bytes` (default 64 KiB).
 - Priority: 0–1000.
@@ -533,6 +553,24 @@ Worker threads and scheduler threads are daemon threads so a handler that ignore
 block JVM exit.
 
 ## 17. Observability
+
+`GET /api/system/status` gives the dashboard an operator-facing snapshot that is independent of
+process readiness. Each probe fails soft, so one unhealthy dependency never makes the whole
+endpoint unavailable:
+
+- `database` — `UP` or `DOWN` from a `SELECT 1` probe with a 2-second timeout.
+- `outbox` — `available`, unpublished count, and age of the oldest unpublished row in seconds.
+- `broker` — `enabled`, `status` (`UP`, `DOWN`, or `DISABLED`), ready queue depth, consumer count,
+  and dead-letter queue depth from AMQP management queue information.
+- `worker` — `enabled`, `mode` (`MESSAGING`, `POLLING`, or `DISABLED`), `running`,
+  `acceptingWork`, and the local `workerId`. `WorkerRuntime` implements `WorkerStatusProbe`;
+  `RabbitBrokerStatusProbe` implements `BrokerStatusProbe` only when messaging is enabled. The
+  worker snapshot describes only the responding process, so in split messaging deployments the
+  dashboard uses `broker.consumers` to tell whether worker instances are connected.
+
+Readiness (`/actuator/health/readiness`) includes `readinessState` and `db`, so a container is not
+reported ready while PostgreSQL is unreachable. The dashboard uses `/api/system/status` rather than
+readiness because API-only containers remain ready even when workers or RabbitMQ are unhealthy.
 
 Micrometer counters/gauges cover submissions, completions by type/status/outcome, retries, dead
 jobs, lease loss, stale results, deadline overruns, admission rejections, idempotent replays,
@@ -584,8 +622,11 @@ and attempt MDC-style fields; the `prod` profile emits ECS JSON.
   job-plus-outbox writes.
 - Service integration tests: submission, replay/conflict races, admission, cancellation, manual
   retry.
-- API integration tests: contract statuses, headers, problem details, tenant isolation, and SSE job
-  streams receiving lifecycle events through PostgreSQL notifications.
+- API integration tests: contract statuses, headers, problem details, tenant isolation,
+  deployment-config responses, and SSE job streams receiving lifecycle events through PostgreSQL
+  notifications.
+- System status tests: unit and API tests cover database-down probes, outbox backlog age, broker
+  disabled/up/down snapshots, and worker runtime modes without failing the status endpoint.
 - Execution integration tests: real worker runtime completes jobs, invalid payloads go `DEAD`, and
   concurrent jobs produce one attempt each.
 - Messaging integration tests against `rabbitmq:4.4.1-management-alpine`: outbox publication,
@@ -632,6 +673,12 @@ disable the worker runtime.
 - A worker instance that cannot reach RabbitMQ cannot receive notifications, but it can still
   recover expired leases and promote retries on its recovery schedule; those events are published
   when connectivity returns.
+- The dashboard fetches `/api/config` once at startup and uses the server-provided allowed
+  tenants, `defaultTenant`, submission limits, and job-type templates instead of hardcoded lists.
+  Requests for tenants outside `retrybox.tenants.allowed` are rejected with `400`.
+- Local Compose enables demo mode (`RETRYBOX_DEMO_ENABLED=true`, `RETRYBOX_DEMO_TENANT=demo`) and
+  sets `RETRYBOX_ALLOWED_TENANTS=demo` for the API and worker containers. Demo mode is off by
+  default and in the `prod` profile; see section 20.8.
 
 ### 20.2 Signals and dashboards
 
@@ -713,3 +760,27 @@ not expire messages by default, so an unreviewed dead-letter queue grows without
 Priority-driven ordering is guaranteed only in database-polling mode. In messaging mode the ready
 queue is FIFO and priority metadata does not reorder notifications. See section 6.1 for the fairness
 rationale and the conditions under which to disable messaging.
+
+### 20.8 Demo mode
+
+Demo mode is opt-in and meant for local use, screenshots, and UI evaluation. It is controlled by
+`retrybox.demo.enabled` (default `false`) and `retrybox.demo.tenant` (default `demo`).
+`compose.yaml` turns it on for the API and worker containers; the `prod` profile leaves it off.
+Startup validation requires the demo tenant to be in `retrybox.tenants.allowed` when demo mode is
+enabled.
+
+- `DemoDataSeeder` runs only when demo mode is enabled. It submits nine scenarios for the demo
+  tenant through `JobService`: three quick completed jobs (email, report, file), a long-running
+  file job (about 7 minutes), a retry-wait report that fails once and then succeeds, a dead job
+  (`maxAttempts: 1`), two future-scheduled pending jobs, and a cancelled job. Every scenario uses a
+  deterministic idempotency key and stable submission fields, so restarts and concurrent instances
+  replay existing jobs instead of duplicating them. Seeding goes through the normal submission,
+  outbox, RabbitMQ, and worker path, so attempts, events, leases, and notifications are real.
+- `DemoExecutionPolicy` lets demo payloads include a top-level `demo` object with `durationMs`,
+  `failFirstAttempts`, and `permanentFailure`. It is a no-op unless demo mode is enabled, so
+  production payloads containing a `demo` key behave like any other payload.
+- These scenarios are visible in the dashboard, which shows a "Demo simulator enabled" badge in
+  its System card when `demoMode` is true.
+
+Demo mode never bypasses the state machine or inserts rows directly. Jobs remain in the demo tenant
+until its data is removed (for example `docker compose down -v`).

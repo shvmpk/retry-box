@@ -45,10 +45,7 @@ public class JobController {
     private final TenantAccess tenantAccess;
 
     public JobController(
-            JobService jobService,
-            JobStreamService jobStreamService,
-            JsonCodec jsonCodec,
-            TenantAccess tenantAccess) {
+            JobService jobService, JobStreamService jobStreamService, JsonCodec jsonCodec, TenantAccess tenantAccess) {
         this.jobService = jobService;
         this.jobStreamService = jobStreamService;
         this.jsonCodec = jsonCodec;

@@ -31,7 +31,6 @@ public class ConfigController {
             description =
                     "Returns effective submission limits, enabled tenants, the default tenant, and the job-type catalog with starter templates.")
     public DeploymentConfigResponse config() {
-        return DeploymentConfigResponse.from(
-                deploymentLimits.current(), properties.tenants(), jobTypeCatalog.all());
+        return DeploymentConfigResponse.from(deploymentLimits.current(), properties.tenants(), jobTypeCatalog.all());
     }
 }

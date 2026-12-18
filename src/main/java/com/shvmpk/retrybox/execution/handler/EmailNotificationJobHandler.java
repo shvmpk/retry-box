@@ -28,6 +28,7 @@ public class EmailNotificationJobHandler implements JobHandler {
     public EmailNotificationJobHandler(DemoExecutionPolicy demoExecutionPolicy) {
         this.demoExecutionPolicy = demoExecutionPolicy;
     }
+
     private static final Pattern EMAIL_ADDRESS = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
 
     @Override

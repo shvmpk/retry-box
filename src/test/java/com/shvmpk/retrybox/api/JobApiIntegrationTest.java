@@ -26,7 +26,12 @@ import org.springframework.test.web.servlet.MvcResult;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-@SpringBootTest(properties = {"retrybox.worker.enabled=false", "retrybox.messaging.enabled=false", "retrybox.tenants.allowed=demo,tenant-b"})
+@SpringBootTest(
+        properties = {
+            "retrybox.worker.enabled=false",
+            "retrybox.messaging.enabled=false",
+            "retrybox.tenants.allowed=demo,tenant-b"
+        })
 @AutoConfigureMockMvc
 class JobApiIntegrationTest extends PostgresTestSupport {
 

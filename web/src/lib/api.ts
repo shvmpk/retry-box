@@ -12,6 +12,7 @@ import type {
   ProblemFieldError,
   SubmitJobInput,
   SubmitJobResult,
+  SystemStatus,
 } from "@/types/api"
 
 const TENANT_HEADER = "X-Tenant-Id"
@@ -261,15 +262,10 @@ export function createApiClient(options: { tenantId: string; baseUrl?: string })
   }
 }
 
-export type ReadinessState = "ready" | "unavailable" | "unknown"
-
-export async function loadDeploymentConfig(
-  baseUrl = "",
-  signal?: AbortSignal,
-): Promise<DeploymentConfig> {
+async function fetchPublicJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   let response: Response
   try {
-    response = await fetch(`${baseUrl}/api/config`, {
+    response = await fetch(url, {
       headers: { Accept: "application/json, application/problem+json" },
       signal,
     })
@@ -282,29 +278,21 @@ export async function loadDeploymentConfig(
   if (!response.ok) {
     throw await toApiError(response)
   }
-  return (await response.json()) as DeploymentConfig
+  return (await response.json()) as T
 }
 
-export async function checkReadiness(
+export async function loadDeploymentConfig(
   baseUrl = "",
   signal?: AbortSignal,
-): Promise<ReadinessState> {
-  try {
-    const response = await fetch(`${baseUrl}/actuator/health/readiness`, {
-      headers: { Accept: "application/json" },
-      signal,
-    })
-    if (!response.ok) {
-      return "unavailable"
-    }
-    const body = (await response.json()) as { status?: string }
-    return body.status === "UP" ? "ready" : "unavailable"
-  } catch (error) {
-    if (isAbortError(error)) {
-      throw error
-    }
-    return "unavailable"
-  }
+): Promise<DeploymentConfig> {
+  return fetchPublicJson<DeploymentConfig>(`${baseUrl}/api/config`, signal)
+}
+
+export async function loadSystemStatus(
+  baseUrl = "",
+  signal?: AbortSignal,
+): Promise<SystemStatus> {
+  return fetchPublicJson<SystemStatus>(`${baseUrl}/api/system/status`, signal)
 }
 
 export function activityToChartRows(points: ActivityPoint[], rangeHours: number) {

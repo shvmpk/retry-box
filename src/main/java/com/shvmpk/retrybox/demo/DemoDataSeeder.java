@@ -183,8 +183,8 @@ public class DemoDataSeeder implements ApplicationRunner {
             }
             // Another instance seeded the scheduled scenario with a slightly different base time
             // during a concurrent first start. The existing job is the canonical seed row.
-            Job existing = existingJobsByKey(tenant, Set.of(scenario.idempotencyKey()))
-                    .get(scenario.idempotencyKey());
+            Job existing =
+                    existingJobsByKey(tenant, Set.of(scenario.idempotencyKey())).get(scenario.idempotencyKey());
             if (existing == null) {
                 throw exception;
             }
@@ -192,8 +192,7 @@ public class DemoDataSeeder implements ApplicationRunner {
         }
     }
 
-    private static Instant resolveScheduledAt(
-            DemoScenario scenario, Map<String, Job> existingByKey, Instant now) {
+    private static Instant resolveScheduledAt(DemoScenario scenario, Map<String, Job> existingByKey, Instant now) {
         if (scenario.scheduledOffset() == null) {
             return null;
         }
@@ -252,8 +251,7 @@ public class DemoDataSeeder implements ApplicationRunner {
         }
     }
 
-    public record SeedSummary(
-            String tenant, int created, int replayed, int cancellationsApplied, int totalScenarios) {}
+    public record SeedSummary(String tenant, int created, int replayed, int cancellationsApplied, int totalScenarios) {}
 
     record DemoScenario(
             String idempotencyKey,

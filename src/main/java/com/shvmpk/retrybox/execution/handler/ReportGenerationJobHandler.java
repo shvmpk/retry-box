@@ -28,6 +28,7 @@ public class ReportGenerationJobHandler implements JobHandler {
     public ReportGenerationJobHandler(DemoExecutionPolicy demoExecutionPolicy) {
         this.demoExecutionPolicy = demoExecutionPolicy;
     }
+
     private static final Set<String> SUPPORTED_FORMATS = Set.of("PDF", "CSV");
 
     @Override

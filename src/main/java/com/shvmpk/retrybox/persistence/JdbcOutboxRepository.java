@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -129,6 +130,18 @@ public class JdbcOutboxRepository implements OutboxRepository {
         return jdbc.sql("SELECT count(*) FROM outbox_events WHERE published_at IS NULL")
                 .query(Long.class)
                 .single();
+    }
+
+    @Override
+    public Optional<Instant> oldestPendingCreatedAt() {
+        List<Instant> values = jdbc.sql(
+                        "SELECT min(created_at) AS created_at FROM outbox_events WHERE published_at IS NULL")
+                .query((rs, rowNum) -> instant(rs, "created_at"))
+                .list();
+        if (values.isEmpty() || values.get(0) == null) {
+            return Optional.empty();
+        }
+        return Optional.of(values.get(0));
     }
 
     private static OutboxEvent mapEvent(ResultSet rs, int rowNum) throws SQLException {

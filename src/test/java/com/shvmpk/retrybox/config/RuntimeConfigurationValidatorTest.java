@@ -76,8 +76,7 @@ class RuntimeConfigurationValidatorTest {
 
     @Test
     void acceptsEnabledDemoModeForAnAllowedTenant() {
-        RetryBoxProperties properties =
-                TestProperties.withDemo(new RetryBoxProperties.Demo(true, "demo"));
+        RetryBoxProperties properties = TestProperties.withDemo(new RetryBoxProperties.Demo(true, "demo"));
 
         assertThatCode(() -> new RuntimeConfigurationValidator(properties).validate())
                 .doesNotThrowAnyException();
@@ -85,8 +84,7 @@ class RuntimeConfigurationValidatorTest {
 
     @Test
     void rejectsEnabledDemoModeForTenantOutsideAllowlist() {
-        RetryBoxProperties properties =
-                TestProperties.withDemo(new RetryBoxProperties.Demo(true, "ops"));
+        RetryBoxProperties properties = TestProperties.withDemo(new RetryBoxProperties.Demo(true, "ops"));
 
         assertThatThrownBy(() -> new RuntimeConfigurationValidator(properties).validate())
                 .isInstanceOf(IllegalStateException.class)
@@ -95,8 +93,7 @@ class RuntimeConfigurationValidatorTest {
 
     @Test
     void rejectsInvalidDemoTenantIdEvenWhenDisabled() {
-        RetryBoxProperties properties =
-                TestProperties.withDemo(new RetryBoxProperties.Demo(false, "bad tenant"));
+        RetryBoxProperties properties = TestProperties.withDemo(new RetryBoxProperties.Demo(false, "bad tenant"));
 
         assertThatThrownBy(() -> new RuntimeConfigurationValidator(properties).validate())
                 .isInstanceOf(IllegalStateException.class)

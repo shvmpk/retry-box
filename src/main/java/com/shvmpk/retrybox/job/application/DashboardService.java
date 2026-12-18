@@ -29,10 +29,7 @@ public class DashboardService {
     private final Clock clock;
 
     public DashboardService(
-            DashboardRepository repository,
-            DeploymentLimits deploymentLimits,
-            TenantAccess tenantAccess,
-            Clock clock) {
+            DashboardRepository repository, DeploymentLimits deploymentLimits, TenantAccess tenantAccess, Clock clock) {
         this.repository = repository;
         this.deploymentLimits = deploymentLimits;
         this.tenantAccess = tenantAccess;
