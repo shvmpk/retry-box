@@ -1,7 +1,7 @@
 # RetryBox Dashboard User Guide
 
-This guide walks through every page, card, dialog, badge, metric, and button in the RetryBox operator
-dashboard. It is written for operators who watch background jobs, submit work, inspect failures, and
+This guide explains every page, card, dialog, badge, metric, and button in the RetryBox operator
+dashboard. It is written for people who watch background jobs, submit work, inspect failures, and
 cancel or retry jobs.
 
 > **About the screenshots:** every image below is a real screenshot of the running dashboard at
@@ -29,15 +29,20 @@ cancel or retry jobs.
 - **Address:** `http://localhost:3000` when you run the full stack with `docker compose up --build -d`
   (or `http://localhost:5173` with the Vite dev server).
 - **No sign-in:** the dashboard is an internal operations console. There is no authentication in v1.
-- **Tenant scope:** at startup the console loads the allowed tenants and default tenant from
-  `GET /api/config`. The active tenant in the top bar is sent as `X-Tenant-Id` on every API
-  request; requests for unconfigured tenants are rejected with `400 Bad Request`. `X-Tenant-Id` is
-  an API boundary, **not** authorization. Run the dashboard only on a trusted internal network. See
-  [Scope and safety notes](#scope-and-safety-notes).
+- **Tenant scope:** at startup the console loads the allowed tenants and the default tenant from
+  `GET /api/config`. The active tenant in the top bar is sent as `X-Tenant-Id` on tenant-scoped API
+  requests. Deployment-wide reads (`GET /api/config` and `GET /api/system/status`) do not send a
+  tenant header. Requests for tenants outside the allowlist are rejected with `400 Bad Request`.
+  `X-Tenant-Id` is an API boundary, **not** authorization. Run the dashboard only on a trusted
+  internal network. See [Scope and safety notes](#scope-and-safety-notes).
+- **Configuration errors:** if `GET /api/config` fails at startup, the whole console shows a centered
+  **Deployment configuration unavailable** card with **Retry** instead of the dashboard pages. If no
+  tenants are allowed, it shows **No tenants configured**.
 - **Demo data:** when `RETRYBOX_DEMO_ENABLED=true` (enabled in local `compose.yaml`), `DemoDataSeeder`
-  submits 9 realistic scenarios for `demo` through `JobService`: completed jobs, a 7-minute running
-  job, a retry-wait job that fails once before completing after its backoff delay, a dead job
-  (`maxAttempts: 1`), two future-scheduled pending jobs, and a cancelled job.
+  submits 9 realistic scenarios for `demo` through `JobService`: three quick completed jobs (email,
+  report, and file), a 7-minute running file job, a retry-wait report that fails once before
+  completing after its backoff delay, a dead job (`maxAttempts: 1`), two future-scheduled pending jobs
+  (7 days and 30 days out), and a cancelled job.
 
 ### Common tasks at a glance
 
@@ -66,7 +71,7 @@ Overview page in the main area.*
 
 ### 2.1 Sidebar
 
-The sidebar lists navigation items and the submit action without group headings or a footer:
+The sidebar lists navigation items and the submit action. It has no group headings or footer.
 
 | Element | What it does |
 | --- | --- |
@@ -76,11 +81,11 @@ The sidebar lists navigation items and the submit action without group headings 
 | **Settings** | Opens `/settings`. |
 | **Submit job** | Opens the same [Submit a job dialog](#5-submit-a-job-dialog) from any page. |
 
-The sidebar has no footer disclaimer; the tenant boundary and internal-only notes live on the
+The sidebar has no footer disclaimer. The tenant boundary and internal-only notes live on the
 [Settings page](#7-settings-page).
 
 Use the **sidebar toggle** button (the panel icon at the far left of the top bar) to collapse or expand
-the sidebar. The collapsed rail shows only icons for Overview, Jobs, Settings, and Submit job; hovering
+the sidebar. The collapsed rail shows only icons for Overview, Jobs, Settings, and Submit job. Hovering
 or focusing an icon shows its name in a tooltip.
 
 ![Overview page with the sidebar collapsed to an icon rail](images/sidebar-collapsed.png)
@@ -100,9 +105,8 @@ From left to right, the top bar contains:
    - Settings: `Settings`
 3. **Tenant switcher** — shows the active tenant with a building icon and chevron.
 4. **Submit job** — opens the Submit a job dialog. On very small screens it collapses to an icon-only
-   button with a plus icon; the button remains available and keeps the accessible label
-   “Submit job”.
-5. **Theme toggle** — sun or moon icon with accessible label “Change theme”.
+   button with a plus icon. The button stays available and keeps the accessible label “Submit job”.
+5. **Theme toggle** — sun or moon icon with the accessible label “Change theme”.
 
 #### Tenant switcher
 
@@ -157,8 +161,8 @@ These patterns appear throughout the console:
   button when retrying is possible. If a refresh fails after data was already loaded, the last
   successful data stays visible with a title such as “Showing the last successful snapshot”.
 - **Browser storage:** tenant, recent tenants, auto-refresh, and refresh interval are stored under
-  `retrybox-settings`. Theme is stored separately under `retrybox-theme`. Both are local to the
-  browser profile.
+  `retrybox-settings`. Theme is stored separately under `retrybox-theme`. Both are local to the browser
+  profile.
 - **Tooltips:** icon-only buttons (copy, refresh, collapse, generate idempotency key, etc.) have
   descriptive tooltips and accessible labels. For example, the submit dialog's dice button has the
   tooltip “Generate random key” and the accessible label “Generate idempotency key”.
@@ -167,9 +171,9 @@ These patterns appear throughout the console:
 
 ## 3. Overview page
 
-The Overview page is the operator's at-a-glance view of one tenant: current inventory by status,
-hourly lifecycle activity, backlog and windowed metrics, the newest jobs, and real infrastructure
-and worker status. It is reachable from the sidebar **Overview** item, the RetryBox logo, or `/`.
+The Overview page is the operator's at-a-glance view of one tenant: current counts by status, hourly
+lifecycle activity, backlog and windowed metrics, the newest jobs, and real infrastructure and worker
+status. It is reachable from the sidebar **Overview** item, the RetryBox logo, or `/`.
 
 ![Overview page with populated dashboard](images/overview.png)
 
@@ -186,8 +190,8 @@ and Operations card, then Recent jobs and the System card.*
 
 ### 3.2 Status cards
 
-Six equal cards appear in this order. Each card shows a label with icon, the current tenant-wide count
-in that state, an optional short hint, and is a clickable link to the Jobs list filtered to that
+Six equal cards appear in this order. Each card shows a label with an icon, the current tenant-wide
+count in that state, an optional short hint, and is a clickable link to the Jobs list filtered to that
 status.
 
 | Card | Count shown | Hint | Click destination |
@@ -245,10 +249,10 @@ The **Recent jobs** card lists the latest eight submissions for the current tena
 
 ### 3.6 System card
 
-The **System** card polls `GET /api/system/status` every 10 seconds while auto-refresh is on and
-reports each dependency and runtime component independently, alongside developer links. The server
-caches the status snapshot for a few seconds (`RETRYBOX_STATUS_CACHE_TTL`, default `3s`), so the
-timestamp reflects the last probe rather than every browser poll. When the backend is running with
+The **System** card polls `GET /api/system/status` every 10 seconds while auto-refresh is on. It
+reports each dependency and runtime component separately, alongside developer links. The server caches
+the status snapshot for a few seconds (`RETRYBOX_STATUS_CACHE_TTL`, default `3s`), so the timestamp
+reflects the last server probe rather than every browser poll. When the backend runs with
 `retrybox.demo.enabled=true`, a **Demo simulator enabled** badge appears in the card header.
 
 | Row / Element | Meaning / behavior |
@@ -267,9 +271,9 @@ timestamp reflects the last probe rather than every browser poll. When the backe
 ### 3.7 Refresh and failure behavior on Overview
 
 - With auto-refresh on (the default, every 5 seconds), the summary and recent jobs refresh at your
-  configured interval; Activity refreshes no more often than every 15 seconds; system status polls
-  every 10 seconds. All polling pauses while the browser tab is hidden and catches up when it
-  becomes visible again.
+  configured interval. Activity refreshes no more often than every 15 seconds, and system status polls
+  every 10 seconds. All polling pauses while the browser tab is hidden and catches up when it becomes
+  visible again.
 - If the initial summary read fails, an error alert titled **Dashboard summary unavailable** appears
   with a **Retry** button, and cards are not shown. If a later refresh fails, the last data remains on
   screen under an alert titled **Showing the last successful snapshot** with **Retry**.
@@ -337,7 +341,7 @@ below `lg`, Created hides below `md`, and Next run hides below `xl`.
 | **Type** | Icon plus full label: **Email notification**, **Report generation**, or **File processing**. |
 | **Status** | Color-coded [status badge](#a-job-statuses) with icon; Running uses a spinning loader. |
 | **Attempts** | `attemptCount / maxAttempts`, right-aligned and tabular. For example `3/3` for a dead job that used all three attempts. |
-| **Priority** | The job's configured priority (0–1000). Lower numbers run first in database-polling mode; messaging mode delivers in FIFO order. See [Priority and ordering](#priority-and-ordering). |
+| **Priority** | The job's configured priority (0–1000). Lower numbers are claimed first in database-polling mode; messaging mode delivers in FIFO order. Concurrent worker lanes can still finish out of order. See [Priority and ordering](#priority-and-ordering). |
 | **Created** | Relative time since submission; hover for the exact local and UTC time. |
 | **Next run** | For **Pending** and **Retry wait**: relative time until `nextExecutionAt` (the time the job becomes eligible), or “ago” if it is already due. For every other status, including **Running** and terminal jobs (**Completed**, **Dead**, **Cancelled**): `—`. |
 | **Actions** (`…`) | Opens the per-row actions menu described below. |
@@ -383,7 +387,7 @@ page.
 Opening a job from the Jobs table ID link, the row menu **View detail**, or **Open job by ID** stores
 the current `/jobs` path—including status, type, page, and page size—as router location state. The
 **Back to jobs** button and the **Jobs** breadcrumb link on the job detail page return to that exact
-filtered and paginated view. The path is validated and must start with `/jobs` or `/jobs?`; opening a
+filtered and paginated view. The path is validated and must start with `/jobs` or `/jobs?`. Opening a
 job directly, reloading, or arriving from Overview returns to plain `/jobs`.
 
 ### 4.5 Empty states
@@ -416,7 +420,7 @@ The Jobs card distinguishes two situations:
   **Retry** button.
 - If a later poll fails while jobs are already displayed, an alert titled **Showing the last
   successful page** appears above the table, which remains usable.
-- Status-tab counts come from the dashboard summary; they disappear rather than blocking the list if
+- Status-tab counts come from the dashboard summary. They disappear rather than blocking the list if
   that summary is not available.
 
 ---
@@ -443,9 +447,9 @@ dialog stays open, each job type keeps its own payload draft.
 
 Each job type keeps a separate payload draft. Changing the job type switches the Payload editor to that
 type's draft without overwriting drafts you already typed for other types. Each draft starts as that
-type's server-provided template when the dialog opens. If the deployment configuration cannot be
-loaded, the dialog displays **Deployment configuration unavailable** and disables submission instead
-of guessing limits or templates.
+type's server-provided template when the dialog opens. Job types and submission limits come from
+`GET /api/config`. If no job types are available, the dialog shows **Deployment configuration
+unavailable** and disables submission instead of guessing limits or templates.
 
 ### 5.2 Payload editor
 
@@ -623,6 +627,9 @@ Each timeline entry contains:
 
 If there are no events, the tab shows an inbox icon and “No lifecycle events” (no additional
 description). If loading fails, an **Events unavailable** error with **Retry** appears.
+
+> **Retention:** events for terminal jobs can be deleted after the retention window (30 days by
+> default). Active jobs keep their full timeline, and jobs and attempts are never deleted.
 
 ### 6.5 Live updates and polling fallback
 
@@ -821,6 +828,7 @@ console also has a catch-all page for unknown frontend routes.
 
 | State | Where it appears | What it shows |
 | --- | --- | --- |
+| **Deployment configuration unavailable** | Whole console at startup when `GET /api/config` fails or no tenants are allowed | Centered card. A failed read shows **Deployment configuration unavailable** with a **Retry** button; an empty allowlist shows **No tenants configured** with a configuration hint. |
 | **Page not found** | Any route other than `/`, `/jobs`, `/jobs/:id`, and `/settings` | Compass icon, “Page not found”, “The page you requested does not exist.”, and a **Back to overview** button that navigates to `/`. |
 | **No jobs for this tenant** | Jobs page with no filters and zero jobs | Inbox icon, title, and **Submit job** button (no description). |
 | **No jobs match these filters** | Jobs page with filters that return zero jobs | Search icon, title, and **Clear filters** button (no description). |
@@ -892,7 +900,9 @@ generic history icon.
 
 ### E. UI actions and API endpoints
 
-Every request includes `X-Tenant-Id: <current tenant>`. Dashboard reads are read-only.
+Tenant-scoped requests include `X-Tenant-Id: <current tenant>`. `GET /api/config` and
+`GET /api/system/status` are deployment-wide and do not use a tenant header. Dashboard reads are
+read-only.
 
 | UI action | HTTP request |
 | --- | --- |
@@ -931,20 +941,20 @@ response for a job is shown as the tenant-scoped Job not found screen.
 ### Priority and ordering
 
 Every job has a priority from 0 to 1000. In database-polling mode
-(`RETRYBOX_MESSAGING_ENABLED=false`), lower numbers run first: claims order by priority, due time, and
-creation time. With RabbitMQ messaging enabled, the single ready queue is FIFO, so priority is
-recorded and displayed but does not reorder deliveries. The dashboard records priority at submission
-and displays the value in the Jobs table and Lifecycle card, without inline explanatory copy about
-ordering modes.
+(`RETRYBOX_MESSAGING_ENABLED=false`), lower numbers are claimed first: claims order by priority, due
+time, and creation time. With RabbitMQ messaging enabled, the single ready queue is FIFO, so priority
+is recorded and displayed but does not reorder deliveries. In either mode, concurrent worker lanes can
+finish jobs out of order. The dashboard records priority at submission and displays the value in the
+Jobs table and Lifecycle card, without inline explanatory copy about ordering modes.
 
 ### Scope and safety notes
 
 - **Internal-only, no authentication:** the console is meant for trusted internal networks. Do not
   expose it to untrusted users or the public internet.
 - **Tenant header is a boundary, not authorization:** `X-Tenant-Id` separates tenant data in every
-  query and action, but anyone who can reach the dashboard can choose any tenant ID. The job stream
-  uses a validated `tenantId` query parameter only because `EventSource` cannot send custom headers;
-  the header still takes precedence when both are present.
+  tenant-scoped query and action, but anyone who can reach the dashboard can choose any tenant ID.
+  The job stream uses a validated `tenantId` query parameter only because `EventSource` cannot send
+  custom headers; the header still takes precedence when both are present.
 - **No bulk job creation:** the dashboard's Submit dialog creates one job at a time. Use the API or a
   separate batch/import path for bulk work.
 - **Inert payloads:** payload JSON is displayed as escaped text and never executed or evaluated in
