@@ -24,6 +24,7 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.config.BeanFactoryPostProcessor;
@@ -63,6 +64,17 @@ class WorkerLossIntegrationTest extends RabbitTestSupport {
     private JobRepository repository;
 
     private final List<ConfigurableApplicationContext> workers = new ArrayList<>();
+
+    @AfterEach
+    void stopWorkers() {
+        for (int index = workers.size() - 1; index >= 0; index--) {
+            ConfigurableApplicationContext worker = workers.get(index);
+            if (worker.isActive()) {
+                worker.close();
+            }
+        }
+        workers.clear();
+    }
 
     @Test
     void secondWorkerRecoversStoppedWorkersJobAndRestartedWorkerDoesNotReplayIt() throws Exception {

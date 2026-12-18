@@ -72,8 +72,8 @@ class ConsumerLivenessIntegrationTest extends RabbitTestSupport {
     @Test
     void longRunningHandlerDoesNotBlockOtherConsumerLanes() throws Exception {
         BlockingEmailHandler.reset();
-        UUID blocker = submitEmail("consumer-liveness-blocker");
         try (ConfigurableApplicationContext worker = startWorker()) {
+            UUID blocker = submitEmail("consumer-liveness-blocker");
             try {
                 await("blocking handler starts", BlockingEmailHandler::started);
                 awaitJob(blocker, JobStatus.RUNNING);
