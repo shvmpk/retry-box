@@ -136,7 +136,8 @@ describe("SubmitJobDialog", () => {
 
     const payload = screen.getByLabelText("Payload")
     await user.clear(payload)
-    await user.type(payload, '{{"blob":"' + "x".repeat(600) + '"}' )
+    await user.paste('{"blob":"' + "x".repeat(600) + '"}')
+    expect(screen.getByText("611 B / 512 B")).toHaveClass("text-destructive")
     expect(payload).toHaveAttribute("aria-invalid", "true")
     expect(screen.getByRole("button", { name: "Submit job" })).toBeDisabled()
   })
