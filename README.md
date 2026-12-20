@@ -1,5 +1,11 @@
 # RetryBox
 
+[![CI](https://github.com/shvmpk/retry-box/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/shvmpk/retry-box/actions/workflows/ci.yml)
+[![Java 21](https://img.shields.io/badge/Java-21-orange?logo=openjdk&logoColor=white)](https://adoptium.net/)
+[![Spring Boot 4.2](https://img.shields.io/badge/Spring_Boot-4.2-6DB33F?logo=springboot&logoColor=white)](https://spring.io/projects/spring-boot)
+[![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
+[![License: MIT](https://img.shields.io/github/license/shvmpk/retry-box?color=yellow)](LICENSE)
+
 RetryBox is a background job system built with Java 21 and Spring Boot 4.2. Clients submit jobs over
 HTTP. RetryBox stores them in PostgreSQL, runs them in workers, retries failures, and keeps a full
 history. RabbitMQ can wake workers up quickly, but PostgreSQL is always the source of truth: if the
