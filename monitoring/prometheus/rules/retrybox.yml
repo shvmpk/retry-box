@@ -1,0 +1,19 @@
+groups:
+  - name: retrybox
+    rules:
+      - alert: RetryBoxDeadLetterQueueGrowing
+        # The gauge is read from the broker and shared across processes. Broker dead-letter
+        # messages are never consumed automatically, so a sustained non-zero depth means the
+        # queue needs investigation. Worker-local dead-letter counters are not used here because
+        # the worker has no Prometheus scrape endpoint in Compose.
+        expr: retrybox_messaging_queue_depth{queue="retrybox.jobs.dead"} > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "RetryBox dead-letter queue is not empty"
+          description: >-
+            retrybox.jobs.dead has held {{ $value }} message(s) for 1 minute. These are
+            broker notifications that could not be processed, not application-level DEAD jobs.
+            Inspect the messages and the matching job state before republishing or purging.
+            See docs/RUNBOOK.md section "Dead-letter queue growing".

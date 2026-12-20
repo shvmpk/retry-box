@@ -1,0 +1,34 @@
+# Copy to terraform.tfvars and adjust. terraform.tfvars is git-ignored.
+
+aws_region   = "us-east-1"
+project_name = "retrybox"
+
+# t3.medium (4 GiB) runs the full Compose stack, including monitoring and Caddy.
+instance_type = "t3.medium"
+
+# Public demo default. Restrict to your operator IP(s) if you do not want a public link.
+allowed_cidrs = ["0.0.0.0/0"]
+
+# :80 gives plain HTTP on the Elastic IP. Use a domain (for example
+# "retrybox.example.com") after creating a DNS A record to the Elastic IP, and Caddy
+# obtains a Let's Encrypt certificate automatically.
+site_address = ":80"
+
+github_repo   = "shvmpk/retry-box"
+github_branch = "main"
+
+# The live demo keeps demo mode on so the dashboard is populated and the failure drill
+# has a long-running job. For a real deployment set demo_enabled = false, list your own
+# comma-separated tenants in allowed_tenants, and tighten allowed_cidrs.
+demo_enabled    = true
+allowed_tenants = "demo"
+worker_replicas = 2
+
+# Keep "default" with demo_enabled = true. For a real deployment set demo_enabled = false
+# and spring_profiles_active = "prod".
+spring_profiles_active = "default"
+
+# Change the basic-auth login before exposing the instance publicly:
+#   docker run --rm caddy:2-alpine caddy hash-password --plaintext 'your-password'
+# dashboard_basic_auth_user = "admin"
+# dashboard_basic_auth_hash = "$2a$14$..."

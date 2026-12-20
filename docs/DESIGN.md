@@ -744,12 +744,23 @@ need a broker disable messaging; API-only and repository tests also disable the 
 
 - Run at least one API role and one worker role when messaging is enabled. To scale workers, start
   more instances against the same database and broker.
-- `compose.yaml` defines `postgres`, `rabbitmq`, `api`, `worker`, and `dashboard`. The API and worker
-  share the image built from `Dockerfile`; the API sets `RETRYBOX_WORKER_ENABLED=false`, and the
-  worker starts with `spring.main.web-application-type=none`.
+- `compose.yaml` defines `postgres`, `rabbitmq`, `api`, `worker`, `dashboard`, `prometheus`, and
+  `grafana`. The API and worker share the image built from `Dockerfile`; the API sets
+  `RETRYBOX_WORKER_ENABLED=false`, and the worker starts with `spring.main.web-application-type=none`.
+  The `worker` service has no fixed `container_name`, so it can be scaled with `docker compose up -d
+  --scale worker=2`.
 - The `dashboard` container builds the SPA in `web/` and serves it with nginx on port 3000. nginx
   proxies `/api`, `/actuator`, and the Swagger paths to `api:8080`, so the browser sees one origin.
   The console has no authentication in v1; keep it on a trusted network.
+- Prometheus (`9090`) scrapes `api:8080/actuator/prometheus` and loads `monitoring/prometheus/`.
+  Grafana (`3001` on the host, `3000` in the container) reads provisioning from
+  `monitoring/grafana/` and stores its state in a named volume.
+- A prepared single-host AWS deployment kit lives in [`deploy/`](../deploy/README.md): Terraform for
+  EC2, ECR, Elastic IP, and the GitHub OIDC role; `compose.prod.yaml`; a Caddy entrypoint; the
+  instance rollout script; and `.github/workflows/deploy.yml`. Only Caddy publishes public 80/443;
+  Prometheus, Grafana, and RabbitMQ management bind to loopback and are reached by SSM port
+  forwarding. The deployment workflow is manual by default and automatic only when the repository
+  variable `AWS_DEPLOY_ENABLED=true` is set. No AWS resources are provisioned by this repository.
 - nginx disables proxy buffering and raises the read timeout to 1 hour for `/api/jobs/*/stream`, so
   SSE events and heartbeats reach the browser without waiting for a buffer. Each API instance opens
   one PostgreSQL `LISTEN` connection lazily when its first stream subscriber connects and reconnects
@@ -777,6 +788,30 @@ Watch these before changing anything:
 | `retrybox.jobs.inventory{status="RUNNING"}` growing | Executions are stuck or leases are not expiring | Check worker heartbeats, database latency, recovery scheduler |
 | `retrybox.jobs.stale.results` increasing | Late workers are being fenced | Expected during worker loss; investigate if sustained |
 
+Prometheus exposes these as `retrybox_outbox_pending`,
+`retrybox_messaging_queue_depth{queue="retrybox.jobs.ready"}`,
+`retrybox_messaging_queue_depth{queue="retrybox.jobs.dead"}`,
+`retrybox_jobs_oldest_pending_age_seconds`, `retrybox_jobs_inventory{status="RUNNING"}`, and other
+inventory labels. The worker has no HTTP port in Compose, so Prometheus scrapes the API process;
+the broker-backed gauges are shared state and stay accurate regardless of which process exposed
+them.
+
+Local Compose provisions Prometheus and Grafana under `monitoring/`:
+
+- Prometheus scrapes `api:8080` every 15 seconds and evaluates
+  `monitoring/prometheus/rules/retrybox.yml`. It exposes one alert,
+  `RetryBoxDeadLetterQueueGrowing`, which fires when
+  `retrybox_messaging_queue_depth{queue="retrybox.jobs.dead"} > 0` for 1 minute. Alert state is
+  visible at `http://localhost:9090/alerts`. No Alertmanager or notification channel is configured.
+- Grafana automatically loads the `retrybox-prometheus` datasource and one dashboard, **RetryBox
+  Operations** (UID `retrybox-operations`), from `monitoring/grafana/`. It shows ready and
+  dead-letter queue depth, pending outbox rows, oldest pending age, broker queue depths, and job
+  inventory by status. Default local credentials are `admin` / `admin`.
+- The [Runbook](RUNBOOK.md) covers stuck jobs, queue backlogs, and dead-letter queue growth.
+  Observability signals and the provisioning layout are described in
+  [OBSERVABILITY.md](OBSERVABILITY.md). CI validates the Prometheus config/rules, dashboard JSON,
+  production Compose, Caddyfile, and Terraform.
+
 ### 20.3 Broker restart
 
 1. Workers and publishers reconnect automatically; no manual restart is needed.
@@ -803,11 +838,18 @@ Watch these before changing anything:
    the job id as the key with downstream systems.
 4. Graceful shutdown releases in-flight claims when possible. A hard kill relies on lease recovery
    and may duplicate one attempt.
+5. `scripts/drill-worker-kill.sh` reproduces this locally with two workers: it submits a long-running
+   demo job, kills the owning worker container with `SIGKILL`, records the `ABANDONED` and
+   `SUCCEEDED` attempts plus `LEASE_EXPIRED` event, restarts the killed worker, and confirms the
+   completed job is not replayed. The [incident report](INCIDENT_REPORT.md) records a real local
+   drill run.
 
 ### 20.5 Dead-letter queue
 
 A message in `retrybox.jobs.dead` is a notification that could not be processed, not a dead job. The
-job itself is still authoritative in PostgreSQL. To recover:
+job itself is still authoritative in PostgreSQL. `RetryBoxDeadLetterQueueGrowing` fires after the
+queue depth has been greater than zero for 1 minute; see the [Runbook](RUNBOOK.md#dead-letter-queue-growing)
+for inspection and recovery commands. To recover:
 
 1. Inspect the message and the matching job row, attempts, and events.
 2. Fix the cause (unknown job, malformed publisher, persistent consumer infrastructure failure).
@@ -862,7 +904,9 @@ turns it on for the API and worker containers; the `prod` profile sets it to fal
 validation requires the demo tenant to be in `retrybox.tenants.allowed` when demo mode is enabled
 and rejects `retrybox.demo.enabled=true` when the `prod` profile is active.
 
-- `DemoDataSeeder` runs only when demo mode is enabled. It submits nine scenarios for the demo
+- `DemoDataSeeder` runs only when demo mode is enabled. The prepared AWS deployment kit defaults
+  `demo_enabled` to true so a live demo has a populated dashboard and a long-running job for the
+  failure drill; set it to false for a real deployment. It submits nine scenarios for the demo
   tenant through `JobService`: three quick completed jobs (email, report, file), a long-running file
   job (about 7 minutes), a retry-wait report that fails once then succeeds, a dead job
   (`maxAttempts: 1`), two future-scheduled pending jobs (7 days and 30 days out), and a cancelled

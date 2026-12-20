@@ -341,7 +341,7 @@ below `lg`, Created hides below `md`, and Next run hides below `xl`.
 | **Type** | Icon plus full label: **Email notification**, **Report generation**, or **File processing**. |
 | **Status** | Color-coded [status badge](#a-job-statuses) with icon; Running uses a spinning loader. |
 | **Attempts** | `attemptCount / maxAttempts`, right-aligned and tabular. For example `3/3` for a dead job that used all three attempts. |
-| **Priority** | The job's configured priority (0–1000). Lower numbers are claimed first in database-polling mode; messaging mode delivers in FIFO order. Concurrent worker lanes can still finish out of order. See [Priority and ordering](#priority-and-ordering). |
+| **Priority** | The job's configured priority (0–1000). Lower numbers are claimed first in database-polling mode; messaging mode delivers in FIFO order. Concurrent worker lanes can still finish out of order. See [Priority and ordering](CONFIGURATION.md#priority-and-ordering). |
 | **Created** | Relative time since submission; hover for the exact local and UTC time. |
 | **Next run** | For **Pending** and **Retry wait**: relative time until `nextExecutionAt` (the time the job becomes eligible), or “ago” if it is already due. For every other status, including **Running** and terminal jobs (**Completed**, **Dead**, **Cancelled**): `—`. |
 | **Actions** (`…`) | Opens the per-row actions menu described below. |

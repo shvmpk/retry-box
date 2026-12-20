@@ -85,6 +85,55 @@ jobs:
       - name: Build
         run: npm run build
 
+  deploy-config:
+    name: Validate deployment kit
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Validate shell scripts
+        run: |
+          bash -n scripts/drill-worker-kill.sh
+          bash -n deploy/deploy-on-instance.sh
+          bash -n deploy/terraform/user_data.sh.tftpl
+
+      - name: Validate Prometheus configuration and alert rules
+        run: |
+          docker run --rm --entrypoint /bin/promtool \
+            -v "$PWD/monitoring/prometheus:/etc/prometheus:ro" \
+            prom/prometheus:v3.17.0-busybox check config /etc/prometheus/prometheus.yml
+          docker run --rm --entrypoint /bin/promtool \
+            -v "$PWD/monitoring/prometheus/rules:/rules:ro" \
+            prom/prometheus:v3.17.0-busybox check rules /rules/retrybox.yml
+
+      - name: Validate Grafana dashboard JSON
+        run: python3 -m json.tool monitoring/grafana/dashboards/retrybox.json > /dev/null
+
+      - name: Validate production Compose and Caddy configuration
+        run: |
+          docker compose --env-file deploy/env.example -f deploy/compose.prod.yaml config --quiet
+          docker run --rm \
+            -e SITE_ADDRESS=:80 \
+            -e DASHBOARD_BASIC_AUTH_USER=admin \
+            -e 'DASHBOARD_BASIC_AUTH_HASH=$2a$14$n86uCPQnQ09vB2VO6MwRK.yMrcMAMlQNsUY2ZlHBBY451X9MYxkjS' \
+            -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.8
+          terraform_wrapper: false
+
+      - name: Validate Terraform
+        working-directory: deploy/terraform
+        run: |
+          terraform fmt -check -recursive
+          terraform init -backend=false -input=false -no-color
+          terraform validate -no-color
+
   container:
     name: Build container image
     runs-on: ubuntu-latest

@@ -1,0 +1,19 @@
+# Caddy entrypoint for the single-host EC2 deployment.
+# SITE_ADDRESS is a domain (for example retrybox.example.com) for automatic HTTPS, or :80
+# for plain HTTP. The dashboard container proxies /api and /actuator to the API service.
+{$SITE_ADDRESS} {
+	encode zstd gzip
+
+	# Leave health probes unauthenticated so deployment smoke checks and uptime checks work.
+	@health path /actuator/health/readiness /actuator/health/liveness
+	handle @health {
+		reverse_proxy dashboard:80
+	}
+
+	handle {
+		basic_auth {
+			{$DASHBOARD_BASIC_AUTH_USER} {$DASHBOARD_BASIC_AUTH_HASH}
+		}
+		reverse_proxy dashboard:80
+	}
+}

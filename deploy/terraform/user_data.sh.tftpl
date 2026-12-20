@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+export DEBIAN_FRONTEND=noninteractive
+
+apt-get update -y
+apt-get install -y --no-install-recommends ca-certificates curl git snapd unzip
+
+if ! command -v docker >/dev/null 2>&1; then
+  curl -fsSL https://get.docker.com | sh
+fi
+systemctl enable --now docker
+
+if ! command -v aws >/dev/null 2>&1; then
+  aws_tmp=$(mktemp -d)
+  curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "$aws_tmp/awscliv2.zip"
+  unzip -q "$aws_tmp/awscliv2.zip" -d "$aws_tmp"
+  "$aws_tmp/aws/install"
+  rm -rf "$aws_tmp"
+fi
+
+# SSM Agent lets GitHub Actions deploy through Run Command without exposing SSH.
+if ! systemctl list-unit-files | grep -q '^amazon-ssm-agent'; then
+  snap install amazon-ssm-agent --classic
+fi
+systemctl enable --now amazon-ssm-agent 2>/dev/null || true
+systemctl enable --now snap.amazon-ssm-agent.amazon-ssm-agent.service 2>/dev/null || true
+
+install -d -m 0755 /opt/retrybox
+
+if [ ! -f ${env_file} ]; then
+  umask 077
+  cat > ${env_file} <<'ENVEOF'
+RETRYBOX_DB_PASSWORD=${db_password}
+RETRYBOX_RABBITMQ_PASSWORD=${rabbitmq_password}
+RETRYBOX_ALLOWED_TENANTS=${allowed_tenants}
+RETRYBOX_DEMO_ENABLED=${demo_enabled}
+RETRYBOX_DEMO_TENANT=${demo_tenant}
+SPRING_PROFILES_ACTIVE=${spring_profiles_active}
+RETRYBOX_WORKER_REPLICAS=${worker_replicas}
+GRAFANA_ADMIN_USER=admin
+GRAFANA_ADMIN_PASSWORD=${grafana_password}
+GRAFANA_ROOT_URL=${grafana_root_url}
+SITE_ADDRESS=${site_address}
+DASHBOARD_BASIC_AUTH_USER=${dashboard_basic_auth_user}
+DASHBOARD_BASIC_AUTH_HASH='${dashboard_basic_auth_hash}'
+ENVEOF
+  chmod 600 ${env_file}
+fi
+
+# The deploy workflow checks out the requested commit under /opt/retrybox/repo, then runs
+# deploy/deploy-on-instance.sh over SSM.
+if [ ! -d /opt/retrybox/repo/.git ]; then
+  git clone '${repo_url}' /opt/retrybox/repo
+fi

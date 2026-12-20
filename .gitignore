@@ -33,3 +33,12 @@ build/
 
 ### VS Code ###
 .vscode/
+
+### Terraform ###
+deploy/terraform/.terraform/
+deploy/terraform/*.tfstate
+deploy/terraform/*.tfstate.*
+deploy/terraform/terraform.tfvars
+deploy/terraform/crash.log
+deploy/terraform/override.tf
+deploy/terraform/override.tf.json

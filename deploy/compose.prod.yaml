@@ -1,0 +1,178 @@
+name: retrybox
+
+# Single-host AWS EC2 deployment. Built and pushed images come from ECR, and only Caddy
+# publishes ports (80/443). PostgreSQL, RabbitMQ, API, Prometheus, and Grafana stay internal;
+# Prometheus/Grafana/RabbitMQ management bind to loopback for SSM port forwarding.
+#
+# Local development uses the repository root compose.yaml. Run from this directory with:
+#   docker compose --env-file /opt/retrybox/.env -f deploy/compose.prod.yaml up -d
+
+x-retrybox-env: &retrybox-env
+  RETRYBOX_DB_URL: jdbc:postgresql://postgres:5432/retrybox
+  RETRYBOX_DB_USER: retrybox
+  RETRYBOX_DB_PASSWORD: ${RETRYBOX_DB_PASSWORD:?set RETRYBOX_DB_PASSWORD in the env file}
+  RETRYBOX_RABBIT_HOST: rabbitmq
+  RETRYBOX_RABBIT_PORT: "5672"
+  RETRYBOX_RABBIT_USER: retrybox
+  RETRYBOX_RABBIT_PASSWORD: ${RETRYBOX_RABBITMQ_PASSWORD:?set RETRYBOX_RABBITMQ_PASSWORD in the env file}
+  RETRYBOX_MESSAGING_ENABLED: "true"
+  RETRYBOX_ALLOWED_TENANTS: ${RETRYBOX_ALLOWED_TENANTS:-demo}
+  RETRYBOX_DEMO_ENABLED: ${RETRYBOX_DEMO_ENABLED:-false}
+  RETRYBOX_DEMO_TENANT: ${RETRYBOX_DEMO_TENANT:-demo}
+  SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-default}
+
+services:
+  postgres:
+    image: postgres:19-alpine3.25
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: retrybox
+      POSTGRES_USER: retrybox
+      POSTGRES_PASSWORD: ${RETRYBOX_DB_PASSWORD:?set RETRYBOX_DB_PASSWORD in the env file}
+    volumes:
+      - retrybox-postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U retrybox -d retrybox"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:4.4.1-management-alpine
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: retrybox
+      RABBITMQ_DEFAULT_PASS: ${RETRYBOX_RABBITMQ_PASSWORD:?set RETRYBOX_RABBITMQ_PASSWORD in the env file}
+    volumes:
+      - retrybox-rabbitmq-data:/var/lib/rabbitmq
+    ports:
+      # Management UI only for SSM port forwarding; not exposed publicly.
+      - "127.0.0.1:15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  api:
+    image: ${RETRYBOX_API_IMAGE:?set RETRYBOX_API_IMAGE in the image env file}
+    restart: unless-stopped
+    environment:
+      <<: *retrybox-env
+      RETRYBOX_WORKER_ENABLED: "false"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/actuator/health/readiness"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  worker:
+    image: ${RETRYBOX_API_IMAGE:?set RETRYBOX_API_IMAGE in the image env file}
+    restart: unless-stopped
+    command: ["--spring.main.web-application-type=none"]
+    environment:
+      <<: *retrybox-env
+      RETRYBOX_WORKER_ENABLED: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    deploy:
+      replicas: ${RETRYBOX_WORKER_REPLICAS:-2}
+
+  dashboard:
+    image: ${RETRYBOX_DASHBOARD_IMAGE:?set RETRYBOX_DASHBOARD_IMAGE in the image env file}
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/healthz"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+  prometheus:
+    image: prom/prometheus:v3.17.0-busybox
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+    volumes:
+      - ../monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../monitoring/prometheus/rules:/etc/prometheus/rules:ro
+      - retrybox-prometheus-data:/prometheus
+    ports:
+      # Loopback only; reach through SSM port forwarding.
+      - "127.0.0.1:9090:9090"
+    depends_on:
+      api:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9090/-/healthy"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  grafana:
+    image: grafana/grafana:13.4.0-slim
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in the env file}
+      GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:-http://localhost:3001}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_USERS_DEFAULT_THEME: dark
+    volumes:
+      - ../monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - retrybox-grafana-data:/var/lib/grafana
+    ports:
+      # Loopback only; reach through SSM port forwarding.
+      - "127.0.0.1:3001:3000"
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 20s
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+      DASHBOARD_BASIC_AUTH_USER: ${DASHBOARD_BASIC_AUTH_USER:-admin}
+      DASHBOARD_BASIC_AUTH_HASH: ${DASHBOARD_BASIC_AUTH_HASH:?set DASHBOARD_BASIC_AUTH_HASH in the env file}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - retrybox-caddy-data:/data
+      - retrybox-caddy-config:/config
+    depends_on:
+      dashboard:
+        condition: service_healthy
+
+volumes:
+  retrybox-postgres-data:
+  retrybox-rabbitmq-data:
+  retrybox-prometheus-data:
+  retrybox-grafana-data:
+  retrybox-caddy-data:
+  retrybox-caddy-config:

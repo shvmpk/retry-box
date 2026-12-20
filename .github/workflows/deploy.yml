@@ -1,0 +1,163 @@
+name: Deploy to EC2
+
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build, push, and deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # Dormant until configured: manual runs always allowed; automatic deploys after CI on
+    # main require repository variable AWS_DEPLOY_ENABLED=true (see deploy/README.md).
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       vars.AWS_DEPLOY_ENABLED == 'true')
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+      AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
+      EC2_INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+      PUBLIC_URL: ${{ vars.PUBLIC_URL }}
+      DEPLOY_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+    steps:
+      - name: Validate deployment settings
+        run: |
+          set -euo pipefail
+          for name in AWS_ROLE_ARN EC2_INSTANCE_ID AWS_REGION; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Set repository variable $name (see deploy/README.md)"
+              exit 1
+            fi
+          done
+
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.DEPLOY_SHA }}
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Log in to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push API/worker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.login-ecr.outputs.registry }}/retrybox:${{ env.DEPLOY_SHA }}
+          cache-from: type=gha,scope=retrybox-api
+          cache-to: type=gha,mode=max,scope=retrybox-api
+
+      - name: Build and push dashboard image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./web
+          file: ./web/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.login-ecr.outputs.registry }}/retrybox-dashboard:${{ env.DEPLOY_SHA }}
+          cache-from: type=gha,scope=retrybox-dashboard
+          cache-to: type=gha,mode=max,scope=retrybox-dashboard
+
+      - name: Deploy over SSM
+        env:
+          API_IMAGE: ${{ steps.login-ecr.outputs.registry }}/retrybox:${{ env.DEPLOY_SHA }}
+          DASHBOARD_IMAGE: ${{ steps.login-ecr.outputs.registry }}/retrybox-dashboard:${{ env.DEPLOY_SHA }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' > /tmp/ssm-deploy.json
+          import json
+          import os
+
+          repo_url = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}.git"
+          remote_script = "\n".join([
+              "set -Eeuo pipefail",
+              "export AWS_REGION=" + json.dumps(os.environ["AWS_REGION"]),
+              "export DEPLOY_SHA=" + json.dumps(os.environ["DEPLOY_SHA"]),
+              "export RETRYBOX_API_IMAGE=" + json.dumps(os.environ["API_IMAGE"]),
+              "export RETRYBOX_DASHBOARD_IMAGE=" + json.dumps(os.environ["DASHBOARD_IMAGE"]),
+              "REPO_DIR=/opt/retrybox/repo",
+              f'if [ ! -d "$REPO_DIR/.git" ]; then git clone {json.dumps(repo_url)} "$REPO_DIR"; fi',
+              'cd "$REPO_DIR"',
+              "git fetch --prune origin",
+              'git checkout --force --detach "$DEPLOY_SHA"',
+              "bash deploy/deploy-on-instance.sh",
+          ])
+          payload = {
+              "InstanceIds": [os.environ["EC2_INSTANCE_ID"]],
+              "DocumentName": "AWS-RunShellScript",
+              "Comment": "Deploy RetryBox " + os.environ["DEPLOY_SHA"],
+              "Parameters": {
+                  "commands": [remote_script],
+                  "executionTimeout": ["900"],
+              },
+          }
+          print(json.dumps(payload))
+          PY
+
+          COMMAND_ID=$(aws ssm send-command \
+            --cli-input-json file:///tmp/ssm-deploy.json \
+            --query 'Command.CommandId' --output text)
+          echo "SSM command id: $COMMAND_ID"
+
+          STATUS=Pending
+          for _ in $(seq 1 100); do
+            STATUS=$(aws ssm get-command-invocation \
+              --command-id "$COMMAND_ID" \
+              --instance-id "$EC2_INSTANCE_ID" \
+              --query 'Status' --output text 2>/dev/null || echo Pending)
+            case "$STATUS" in
+              Success|Failed|Cancelled|TimedOut) break ;;
+            esac
+            sleep 10
+          done
+
+          echo "SSM command status: $STATUS"
+          echo "--- remote stdout ---"
+          aws ssm get-command-invocation \
+            --command-id "$COMMAND_ID" \
+            --instance-id "$EC2_INSTANCE_ID" \
+            --query 'StandardOutputContent' --output text || true
+          echo "--- remote stderr ---"
+          aws ssm get-command-invocation \
+            --command-id "$COMMAND_ID" \
+            --instance-id "$EC2_INSTANCE_ID" \
+            --query 'StandardErrorContent' --output text >&2 || true
+
+          if [ "$STATUS" != "Success" ]; then
+            echo "::error::Deployment failed with SSM status $STATUS"
+            exit 1
+          fi
+
+      - name: Smoke test the public endpoint
+        if: env.PUBLIC_URL != ''
+        run: |
+          set -euo pipefail
+          curl -fsS --retry 6 --retry-delay 5 --retry-all-errors --max-time 15 \
+            "$PUBLIC_URL/actuator/health/readiness"
