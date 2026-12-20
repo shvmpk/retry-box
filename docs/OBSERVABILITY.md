@@ -46,6 +46,11 @@ If a dependency is down, the affected gauge reports `NaN` instead of failing the
   Prometheus `/alerts` or the dashboard. It covers broker dead letters, not application-level `DEAD`
   jobs in PostgreSQL.
 
+![RetryBox Operations dashboard in Grafana](images/grafana-operations-dashboard.png)
+
+*The provisioned **RetryBox Operations** dashboard with live metrics from the local Compose stack
+(captured at 1440 px wide). Counts and timestamps depend on the jobs in your environment.*
+
 The provisioning files live under `monitoring/prometheus/` and `monitoring/grafana/`. See
 [`RUNBOOK.md`](RUNBOOK.md) for stuck jobs, queue backlogs, and DLQ growth, and
 [`DESIGN.md`](DESIGN.md#20-operational-notes) for design notes.
