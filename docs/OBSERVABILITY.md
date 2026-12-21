@@ -51,6 +51,12 @@ If a dependency is down, the affected gauge reports `NaN` instead of failing the
 *The provisioned **RetryBox Operations** dashboard with live metrics from the local Compose stack
 (captured at 1440 px wide). Counts and timestamps depend on the jobs in your environment.*
 
+The `RetryBoxDeadLetterQueueGrowing` rule was verified against the local stack: with one test
+notification placed on `retrybox.jobs.dead`, the alert moved from pending to **FIRING** after one
+minute.
+
+![Prometheus showing RetryBoxDeadLetterQueueGrowing firing](images/prometheus-dlq-alert-firing.png)
+
 The provisioning files live under `monitoring/prometheus/` and `monitoring/grafana/`. See
 [`RUNBOOK.md`](RUNBOOK.md) for stuck jobs, queue backlogs, and DLQ growth, and
 [`DESIGN.md`](DESIGN.md#20-operational-notes) for design notes.

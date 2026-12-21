@@ -6,6 +6,9 @@
 [![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
 [![License: MIT](https://img.shields.io/github/license/shvmpk/retry-box?color=yellow)](LICENSE)
 
+**Background job system built with Java 21, Spring Boot 4.2, PostgreSQL, RabbitMQ, and React.**  
+**Accepts jobs over HTTP, retries failures with backoff, recovers work from crashed workers, and ships with Prometheus/Grafana monitoring.**
+
 RetryBox is a background job system built with Java 21 and Spring Boot 4.2. Clients submit jobs over
 HTTP. RetryBox stores them in PostgreSQL, runs them in workers, retries failures, and keeps a full
 history. RabbitMQ can wake workers up quickly, but PostgreSQL is always the source of truth: if the

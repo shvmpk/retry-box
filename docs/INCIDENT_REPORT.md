@@ -24,12 +24,12 @@ The drill submitted a `FILE_PROCESSING` job for tenant `demo` with a 60-second d
 
 ## How it was detected
 
-The drill polls the job API every 0.5 seconds (job, attempts, and events). Immediately after the
-kill it observed the job still `RUNNING` with attempt 1 unfinished and events `SUBMITTED`,
-`CLAIMED`. There is deliberately no alert dedicated to a single worker kill; the configured
-`RetryBoxDeadLetterQueueGrowing` alert covers only broker dead letters and stayed inactive because
-the notification was recovered, not dead-lettered. The lease/attempt timeline is the evidence used
-to detect and confirm the failure.
+The drill polls the job API every 0.5 seconds (job, attempts, and events). At `18:01:59Z`,
+immediately after the kill, it observed the job still `RUNNING` with attempt 1 unfinished and events
+`SUBMITTED`, `CLAIMED`. There is deliberately no alert dedicated to a single worker kill; the
+configured `RetryBoxDeadLetterQueueGrowing` alert covers only broker dead letters and stayed
+inactive because the notification was recovered, not dead-lettered. The lease/attempt timeline is
+the evidence used to detect and confirm the failure.
 
 ## How it recovered
 
